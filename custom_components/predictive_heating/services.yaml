@@ -1,5 +1,9 @@
 reset_model:
   fields:
+    zone:
+      required: false
+      selector:
+        text:
     model:
       required: false
       example: per_unit_rc
@@ -7,6 +11,10 @@ reset_model:
         text:
 import_history:
   fields:
+    zone:
+      required: false
+      selector:
+        text:
     days:
       required: false
       default: 14
@@ -16,4 +24,14 @@ import_history:
           max: 60
           mode: box
 heat_now:
+  fields:
+    zone:
+      required: false
+      selector:
+        text:
 cancel_run:
+  fields:
+    zone:
+      required: false
+      selector:
+        text:

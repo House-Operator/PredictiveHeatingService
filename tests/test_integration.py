@@ -32,6 +32,8 @@ S_DINING = "sensor.dining_return"
 S_OUT = "sensor.outside"
 
 CONFIG = {
+    "name": "Living area",
+    "after_reached": "hold_target",
     "climates": [LIVING, DINING],
     "indoor_sensors": [S_LIVING, S_DINING],
     "outdoor_sensor": S_OUT,
@@ -55,7 +57,7 @@ def set_climate(hass: HomeAssistant, entity: str, mode="off", setpoint=18, temp=
     )
 
 
-def set_house(hass: HomeAssistant, zone=15.0, out=0.0, mode="off"):
+def set_house(hass: HomeAssistant, zone=15.0, out=0.0, mode="heat"):
     set_climate(hass, LIVING, mode, 18, zone)
     set_climate(hass, DINING, mode, 18, zone)
     hass.states.async_set(S_LIVING, str(zone), {"device_class": "temperature"})
@@ -80,6 +82,11 @@ def entity_id(hass: HomeAssistant, platform: str, key: str) -> str:
     raise AssertionError(f"{platform}.{key} not found")
 
 
+async def control_all(c) -> None:
+    for unit in c.climates:
+        await c.async_set_unit_mode(unit, "control")
+
+
 async def tick(hass: HomeAssistant, freezer, minutes: int = 2) -> None:
     freezer.tick(timedelta(minutes=minutes))
     async_fire_time_changed(hass)
@@ -87,7 +94,7 @@ async def tick(hass: HomeAssistant, freezer, minutes: int = 2) -> None:
 
 
 # --- config flow --------------------------------------------------------------
-async def test_config_flow(recorder_mock, hass: HomeAssistant) -> None:
+async def test_config_flow_zones(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert result["type"] == "form"
 
@@ -97,11 +104,20 @@ async def test_config_flow(recorder_mock, hass: HomeAssistant) -> None:
     assert bad["errors"] == {"climates": "no_climates"}
 
     done = await hass.config_entries.flow.async_configure(result["flow_id"], CONFIG)
-    assert done["type"] == "create_entry"
+    assert done["type"] == "create_entry" and done["title"] == "Living area"
     assert "season_entity" not in done["data"]  # optional values are absent, not empty
 
-    again = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    assert again["type"] == "abort"
+    # a second zone is allowed ...
+    second = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    other = {**CONFIG, "name": "Bedroom", "climates": ["climate.bedroom"], "indoor_sensors": ["sensor.bed"]}
+    ok = await hass.config_entries.flow.async_configure(second["flow_id"], other)
+    assert ok["type"] == "create_entry"
+    # ... but an AC unit cannot be in two zones
+    third = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    clash = await hass.config_entries.flow.async_configure(
+        third["flow_id"], {**CONFIG, "name": "Clash", "climates": [LIVING]}
+    )
+    assert clash["errors"] == {"climates": "unit_in_other_zone"}
 
 
 # --- observe mode ---------------------------------------------------------------
@@ -113,26 +129,210 @@ async def test_entities_and_observe_mode_never_commands(recorder_mock, hass, fre
     assert hass.states.get(entity_id(hass, "sensor", "zone_temperature")).state == "15.0"
     status = hass.states.get(entity_id(hass, "sensor", "status"))
     assert status.state in ("start_now", "deadline_at_risk", "unreachable")
-    assert hass.states.get(entity_id(hass, "select", "mode")).state == "observe"
+    for unit in (LIVING, DINING):
+        assert hass.states.get(entity_id(hass, "select", f"{unit}_unit_mode")).state == "observe"
     assert hass.states.get(entity_id(hass, "binary_sensor", "deadline_at_risk")).state == "on"
     assert hass.states.get(entity_id(hass, "sensor", "next_deadline")).state.startswith("2026-12-21T05:10")
+    summary = hass.states.get(entity_id(hass, "sensor", "summary")).state
+    assert "Living area" in summary and "07:10" in summary and "observe only" in summary
 
     await tick(hass, freezer)
     assert all(not c for c in calls)  # observation only: nothing was switched
     assert hass.states.get(entity_id(hass, "binary_sensor", "heating_run")).state == "off"
 
 
-async def test_unavailable_sensors_are_reported_not_fatal(recorder_mock, hass, freezer) -> None:
+async def test_unavailable_sensors_degrade_but_recommendation_continues(hass, freezer) -> None:
     set_house(hass, zone=20.0)
     hass.states.async_set(S_LIVING, "unavailable")
     hass.states.async_set(S_OUT, "unknown")
     await setup(hass, freezer)
 
     status = hass.states.get(entity_id(hass, "sensor", "status"))
-    assert status.state == "no_data"
-    assert "outdoor_unavailable" in status.attributes["problems"]
-    assert f"indoor_unavailable:{S_LIVING}" in status.attributes["problems"]
+    # one of two zone sensors and the outdoor sensor are gone: still a recommendation
+    assert status.state not in ("no_data", "unknown", "unavailable")
+    problems = status.attributes["problems"]
+    assert f"indoor_unavailable:{S_LIVING}" in problems
+    assert "outdoor_assumed" in problems and "outdoor_unavailable" in problems
+    assert status.attributes["outdoor_source"] == "assumed"
+    assert hass.states.get(entity_id(hass, "sensor", "zone_temperature")).state == "20.0"
     assert hass.states.get(entity_id(hass, "binary_sensor", "data_problem")).state == "on"
+
+
+async def test_all_zone_sensors_down_falls_back_to_the_ac_units(hass, freezer) -> None:
+    set_house(hass, zone=19.0)
+    hass.states.async_set(S_LIVING, "unavailable")
+    hass.states.async_set(S_DINING, "unavailable")
+    await setup(hass, freezer)
+    status = hass.states.get(entity_id(hass, "sensor", "status"))
+    assert status.state not in ("no_data", "unknown")
+    assert status.attributes["zone_temperature_source"] == "units"
+    assert "zone_temperature_from_units" in status.attributes["problems"]
+    assert hass.states.get(entity_id(hass, "sensor", "zone_temperature")).state == "19.0"
+
+    # and with the ACs unavailable too there is honestly nothing to recommend with
+    for unit in (LIVING, DINING):
+        hass.states.async_set(unit, "unavailable")
+    c = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    await c.async_refresh()
+    assert hass.states.get(entity_id(hass, "sensor", "status")).state == "no_data"
+
+
+async def test_unavailable_ac_unit_is_dropped_from_the_plan_dynamically(hass, freezer) -> None:
+    set_house(hass, zone=18.0)
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    both = {u.entity_id: u for u in c.data.units}
+    assert both[LIVING].role == "in_plan" or both[DINING].role == "in_plan"
+
+    hass.states.async_set(DINING, "unavailable")
+    await c.async_refresh()
+    units = {u.entity_id: u for u in c.data.units}
+    assert units[DINING].role == "unavailable" and units[DINING].activity == "unavailable"
+    assert units[DINING].planned_start is None
+    assert c.data.plan is not None and c.data.plan.status != "no_units"  # the other unit still plans
+    assert all(cand.units == (0,) for cand in c.data.plan.candidates)
+
+    # it comes back by itself
+    set_climate(hass, DINING, "off", 18, 18.0)
+    await c.async_refresh()
+    assert {u.entity_id: u.role for u in c.data.units}[DINING] != "unavailable"
+
+
+async def test_each_ac_has_its_own_controller_mode(hass, freezer) -> None:
+    set_house(hass, zone=15.0)
+    mode = async_mock_service(hass, "climate", "set_hvac_mode")
+    temp = async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+
+    # only the dining AC is allowed to be commanded; the living AC is observe-only
+    await c.async_set_unit_mode(DINING, "control")
+    assert c.run is not None and c.run["units"] == [1]
+    assert {call.data["entity_id"] for call in temp} == {DINING}
+    assert not mode
+    units = {u.entity_id: u for u in c.data.units}
+    assert units[DINING].controlled and not units[LIVING].controlled
+
+    # a disabled unit is ignored by the plan completely
+    await c.async_cancel_run()
+    await c.async_set_unit_mode(LIVING, "disabled")
+    units = {u.entity_id: u for u in c.data.units}
+    assert units[LIVING].role == "disabled" and units[LIVING].planned_start is None
+    assert all(LIVING not in [c.climates[i] for i in cand.units] for cand in c.data.plan.candidates)
+
+
+async def test_unit_model_overrides_the_zone_default(hass, freezer) -> None:
+    set_house(hass, zone=18.0)
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    await c.async_set_setting("model", "lumped_rc")
+    assert {u.entity_id: u.model_key for u in c.data.units} == {LIVING: "lumped_rc", DINING: "lumped_rc"}
+    await c.async_set_unit_model(DINING, "constant_rate")
+    models = {u.entity_id: (u.model_key, u.model_choice) for u in c.data.units}
+    assert models[LIVING] == ("lumped_rc", "default")  # follows the zone default
+    assert models[DINING] == ("constant_rate", "constant_rate")  # the override wins
+    # the zone default changing does not touch an overridden unit
+    await c.async_set_setting("model", "per_unit_rc")
+    models = {u.entity_id: u.model_key for u in c.data.units}
+    assert models == {LIVING: "per_unit_rc", DINING: "constant_rate"}
+    with pytest.raises(ValueError):
+        await c.async_set_unit_model(DINING, "no_such_model")
+    # the choice is persisted
+    assert c._payload()["settings"]["unit_models"] == {DINING: "constant_rate"}
+
+
+async def test_unit_entities_show_state_and_start_in_local_time(hass, freezer) -> None:
+    set_climate(hass, LIVING, "heat", 25, 19.0, fan="low")
+    set_climate(hass, DINING, "off", 18, 19.0)
+    hass.states.async_set(S_LIVING, "19.0")
+    hass.states.async_set(S_DINING, "19.0")
+    hass.states.async_set(S_OUT, "4.0")
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+
+    state = hass.states.get(entity_id(hass, "sensor", f"{LIVING}_unit_state"))
+    assert state.state == "heating"  # setpoint 25, room 19: full output
+    assert state.attributes["setpoint"] == 25 and state.attributes["fan_mode"] == "low"
+    assert hass.states.get(entity_id(hass, "sensor", f"{DINING}_unit_state")).state == "off"
+
+    from custom_components.predictive_heating.diagnostics import async_get_config_entry_diagnostics
+
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["timezone"] == "Europe/Sofia"
+    assert diag["deadline"] == "2026-12-21 07:10 EET"
+    ac = {u["entity_id"]: u for u in diag["ac_units"]}
+    assert set(ac) == {LIVING, DINING}
+    planned = [u for u in ac.values() if u["start_in_plan"]]
+    # every planned time is rendered in the Home Assistant time zone, before the deadline
+    for u in planned + [u for u in ac.values() if u["start_if_alone"]]:
+        stamp = u["start_in_plan"] or u["start_if_alone"]
+        assert stamp.endswith("EET") and stamp <= "2026-12-21 07:10 EET"
+    assert diag["summary"] and "plan" in diag
+
+
+async def test_hold_target_after_reached_and_keep_setpoint_option(hass, freezer) -> None:
+    for after, expected in (("hold_target", 23.0), ("keep_setpoint", None)):
+        set_house(hass, zone=15.0)
+        async_mock_service(hass, "climate", "set_hvac_mode")
+        temp = async_mock_service(hass, "climate", "set_temperature")
+        async_mock_service(hass, "climate", "set_fan_mode")
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            await hass.config_entries.async_remove(entry.entry_id)
+        entry = await setup(hass, freezer, {"after_reached": after})
+        c = entry.runtime_data
+        await control_all(c)
+        assert c.run is not None
+        assert all(call.data["temperature"] == 25.0 for call in temp)  # warm-up setpoint
+        for unit in c.climates:
+            set_climate(hass, unit, "heat", 25, 23.0, fan="low")
+        hass.states.async_set(S_LIVING, "23.0")
+        hass.states.async_set(S_DINING, "23.0")
+        temp.clear()
+        await tick(hass, freezer)
+        assert c.run is None
+        if expected is None:
+            assert not temp
+        else:
+            assert {call.data["temperature"] for call in temp} == {expected}
+
+
+async def test_two_zones_are_independent(hass, freezer) -> None:
+    set_house(hass, zone=15.0)
+    set_climate(hass, "climate.bedroom", "off", 18, 21.0)
+    hass.states.async_set("sensor.bed", "21.0", {"device_class": "temperature"})
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    living = await setup(hass, freezer)
+    bedroom = MockConfigEntry(
+        domain=DOMAIN,
+        title="Bedroom",
+        data={**CONFIG, "name": "Bedroom", "climates": ["climate.bedroom"],
+              "indoor_sensors": ["sensor.bed"], "outdoor_sensor": S_OUT},
+    )
+    bedroom.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(bedroom.entry_id)
+    await hass.async_block_till_done()
+    a, b = living.runtime_data, bedroom.runtime_data
+    assert a is not b and a.zone_name == "Living area" and b.zone_name == "Bedroom"
+    assert a.data.zone_temp == 15.0 and b.data.zone_temp == 21.0
+    await control_all(a)
+    assert a.run is not None and b.run is None  # controlling one zone leaves the other alone
+    assert b.engine is not a.engine
+    assert "Bedroom" in b.data.summary and "Living area" in a.data.summary
+
+
+async def test_sensor_dropout_does_not_create_a_fake_learning_window(hass, freezer) -> None:
+    set_house(hass, zone=20.0)
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    for _ in range(3):
+        await tick(hass, freezer)
+    assert c.engine.builder.open_minutes > 0
+    hass.states.async_set(S_DINING, "unavailable")  # the zone temperature jumps to a different mix
+    await c.async_refresh()
+    assert c.engine.builder.open_minutes == 0  # the window ended instead of learning a jump
 
 
 async def test_settings_are_entities_and_persist(recorder_mock, hass, freezer) -> None:
@@ -163,17 +363,19 @@ async def test_control_starts_and_finishes_with_quiet_fan(recorder_mock, hass, f
     entry = await setup(hass, freezer)
     c = entry.runtime_data
 
-    await hass.services.async_call(
-        "select", "select_option",
-        {"entity_id": entity_id(hass, "select", "mode"), "option": "control"}, blocking=True,
-    )
+    for unit in (LIVING, DINING):
+        await hass.services.async_call(
+            "select", "select_option",
+            {"entity_id": entity_id(hass, "select", f"{unit}_unit_mode"), "option": "control"},
+            blocking=True,
+        )
     await hass.async_block_till_done()
 
     assert c.run is not None
     assert hass.states.get(entity_id(hass, "binary_sensor", "heating_run")).state == "on"
-    commanded = {call.data["entity_id"] for call in mode}
+    commanded = {call.data["entity_id"] for call in temp}
     assert commanded <= {LIVING, DINING} and commanded  # only configured units
-    assert all(call.data["hvac_mode"] == "heat" for call in mode)
+    assert not mode  # the power state / hvac mode is never touched
     assert all(call.data["temperature"] == 25.0 for call in temp)
     assert all(call.data["fan_mode"] == "low" for call in fan)
 
@@ -202,7 +404,7 @@ async def test_inhibit_entity_blocks_start_and_aborts(recorder_mock, hass, freez
     async_mock_service(hass, "climate", "set_fan_mode")
     entry = await setup(hass, freezer, {"inhibit_entity": "input_boolean.setback"})
     c = entry.runtime_data
-    await c.async_set_setting("mode", "control")
+    await control_all(c)
     assert c.run is None  # house empty / setback: no heating
 
     hass.states.async_set("input_boolean.setback", "off")
@@ -220,7 +422,7 @@ async def test_not_winter_blocks_control(recorder_mock, hass, freezer) -> None:
     hass.states.async_set("sensor.tariff", "1", {"season": "summer"})
     async_mock_service(hass, "climate", "set_hvac_mode")
     entry = await setup(hass, freezer, {"season_entity": "sensor.tariff", "season_attribute": "season"})
-    await entry.runtime_data.async_set_setting("mode", "control")
+    await control_all(entry.runtime_data)
     assert entry.runtime_data.run is None
     assert hass.states.get(entity_id(hass, "sensor", "status")).state == "not_winter"
 
@@ -233,12 +435,11 @@ async def test_service_failure_is_recorded_and_retried(recorder_mock, hass, free
     async def boom(call):
         raise HomeAssistantError("device offline")
 
-    hass.services.async_register("climate", "set_hvac_mode", boom)
-    async_mock_service(hass, "climate", "set_temperature")
+    hass.services.async_register("climate", "set_temperature", boom)
     async_mock_service(hass, "climate", "set_fan_mode")
     entry = await setup(hass, freezer)
     c = entry.runtime_data
-    await c.async_set_setting("mode", "control")
+    await control_all(c)
     assert c.run is not None  # a failing unit does not kill the run
     assert any(d["event"] == "error" for d in c.decisions)
     await tick(hass, freezer)
@@ -256,7 +457,7 @@ async def test_restart_resumes_run_and_keeps_learning(recorder_mock, hass, freez
     async_mock_service(hass, "climate", "set_fan_mode")
     entry = await setup(hass, freezer)
     c = entry.runtime_data
-    await c.async_set_setting("mode", "control")
+    await control_all(c)
     assert c.run is not None
     c.engine.windows_seen = 42
     payload = c._payload()
@@ -278,19 +479,20 @@ async def test_restart_resumes_run_and_keeps_learning(recorder_mock, hass, freez
     assert isinstance(c2, PredictiveHeatingCoordinator) and c2 is not c
     assert c2.run is not None and c2.run["reason"] == "schedule"
     assert c2.engine.windows_seen >= 42
-    assert c2.settings["mode"] == "control"
+    assert c2.unit_mode(LIVING) == "control"
 
 
 async def test_heat_now_service_and_cancel(recorder_mock, hass, freezer) -> None:
     set_house(hass, zone=19.0)
     mode = async_mock_service(hass, "climate", "set_hvac_mode")
-    async_mock_service(hass, "climate", "set_temperature")
+    temp = async_mock_service(hass, "climate", "set_temperature")
     async_mock_service(hass, "climate", "set_fan_mode")
     entry = await setup(hass, freezer)
     c = entry.runtime_data
     await hass.services.async_call(DOMAIN, "heat_now", blocking=True)
     await hass.async_block_till_done()
-    assert c.run and c.run["reason"] == "manual" and len(mode) == 2  # works even in observe mode
+    assert c.run and c.run["reason"] == "manual" and len(temp) == 2  # works even in observe mode
+    assert not mode
     await hass.services.async_call(DOMAIN, "cancel_run", blocking=True)
     await hass.async_block_till_done()
     assert c.run is None
@@ -344,3 +546,72 @@ async def test_history_conversion_teaches_the_models(hass, freezer) -> None:
 
     learned = c.engine.ingest_many(samples)
     assert learned >= 4 and c.engine.windows_seen == before + learned
+
+
+# --- the component never powers a unit on or off ------------------------------------------
+async def test_never_changes_power_or_hvac_mode(hass, freezer) -> None:
+    set_house(hass, zone=15.0)
+    mode = async_mock_service(hass, "climate", "set_hvac_mode")
+    turn_on = async_mock_service(hass, "climate", "turn_on")
+    turn_off = async_mock_service(hass, "climate", "turn_off")
+    temp = async_mock_service(hass, "climate", "set_temperature")
+    fan = async_mock_service(hass, "climate", "set_fan_mode")
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    await control_all(c)
+    assert c.run is not None and temp and fan  # setpoint and fan are written ...
+    for unit in c.climates:
+        set_climate(hass, unit, "heat", 25, 23.0, fan="low")
+    hass.states.async_set(S_LIVING, "23.0")
+    hass.states.async_set(S_DINING, "23.0")
+    await tick(hass, freezer)
+    assert c.run is None
+    assert not mode and not turn_on and not turn_off  # ... but never the power state or mode
+
+    from custom_components.predictive_heating.coordinator import ALLOWED_SERVICES
+
+    assert ALLOWED_SERVICES == {"set_temperature", "set_fan_mode"}
+    with pytest.raises(ValueError):
+        await c._call("set_hvac_mode", LIVING, hvac_mode="heat")
+
+
+async def test_units_that_are_off_are_left_off_and_not_planned(hass, freezer) -> None:
+    set_house(hass, zone=15.0)
+    set_climate(hass, DINING, "off", 18, 15.0, fan="auto")  # the user switched it off
+    mode = async_mock_service(hass, "climate", "set_hvac_mode")
+    temp = async_mock_service(hass, "climate", "set_temperature")
+    fan = async_mock_service(hass, "climate", "set_fan_mode")
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    units = {u.entity_id: u for u in c.data.units}
+    assert units[DINING].role == "not_on" and units[DINING].planned_start is None
+    assert all(cand.units == (0,) for cand in c.data.plan.candidates)
+
+    await control_all(c)
+    assert c.run is not None and c.run["units"] == [0]
+    assert {call.data["entity_id"] for call in temp} == {LIVING}
+    assert {call.data["entity_id"] for call in fan} == {LIVING}
+    assert not mode
+
+    # a unit in a non-heating mode is also left alone
+    set_climate(hass, DINING, "cool", 22, 15.0)
+    await tick(hass, freezer)
+    assert {u.entity_id: u.role for u in c.data.units}[DINING] == "not_on"
+    assert all(call.data["entity_id"] == LIVING for call in temp + fan)
+
+
+async def test_unit_switched_off_mid_run_is_not_turned_back_on(hass, freezer) -> None:
+    set_house(hass, zone=15.0)
+    mode = async_mock_service(hass, "climate", "set_hvac_mode")
+    temp = async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    await control_all(c)
+    assert c.run is not None
+    set_climate(hass, LIVING, "off", 25, 16.0)  # the user switches it off during the run
+    temp.clear()
+    for _ in range(3):
+        await tick(hass, freezer)
+    assert not mode and all(call.data["entity_id"] != LIVING for call in temp)
+    assert {u.entity_id: u.role for u in c.data.units}[LIVING] == "not_on"

@@ -37,34 +37,44 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     def coordinators() -> list[PredictiveHeatingCoordinator]:
         return [e.runtime_data for e in hass.config_entries.async_loaded_entries(DOMAIN)]
 
+    def selected(call: ServiceCall) -> list[PredictiveHeatingCoordinator]:
+        zone = call.data.get("zone")
+        return [c for c in coordinators() if not zone or c.zone_name == zone]
+
     async def reset_model(call: ServiceCall) -> None:
-        for coordinator in coordinators():
+        for coordinator in selected(call):
             await coordinator.async_reset_model(call.data.get("model"))
 
     async def import_history(call: ServiceCall) -> None:
-        for coordinator in coordinators():
+        for coordinator in selected(call):
             await coordinator.async_import_history(call.data.get("days", HISTORY_DAYS))
             await coordinator.async_request_refresh()
 
     async def heat_now(call: ServiceCall) -> None:
-        for coordinator in coordinators():
+        for coordinator in selected(call):
             await coordinator.async_heat_now()
 
     async def cancel_run(call: ServiceCall) -> None:
-        for coordinator in coordinators():
+        for coordinator in selected(call):
             await coordinator.async_cancel_run()
 
     hass.services.async_register(
-        DOMAIN, SERVICE_RESET_MODEL, reset_model, vol.Schema({vol.Optional("model"): cv.string})
+        DOMAIN, SERVICE_RESET_MODEL, reset_model, vol.Schema({vol.Optional("model"): cv.string, vol.Optional("zone"): cv.string})
     )
     hass.services.async_register(
         DOMAIN,
         SERVICE_IMPORT_HISTORY,
         import_history,
-        vol.Schema({vol.Optional("days"): vol.All(vol.Coerce(int), vol.Range(min=1, max=60))}),
+        vol.Schema(
+            {
+                vol.Optional("days"): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
+                vol.Optional("zone"): cv.string,
+            }
+        ),
     )
-    hass.services.async_register(DOMAIN, SERVICE_HEAT_NOW, heat_now)
-    hass.services.async_register(DOMAIN, SERVICE_CANCEL, cancel_run)
+    zone_only = vol.Schema({vol.Optional("zone"): cv.string})
+    hass.services.async_register(DOMAIN, SERVICE_HEAT_NOW, heat_now, zone_only)
+    hass.services.async_register(DOMAIN, SERVICE_CANCEL, cancel_run, zone_only)
     return True
 
 
@@ -85,4 +95,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: PredictiveHeatingConfig
 
 
 async def _reload(hass: HomeAssistant, entry: PredictiveHeatingConfigEntry) -> None:
+    name = {**entry.data, **entry.options}.get("name")
+    if name and name != entry.title:
+        hass.config_entries.async_update_entry(entry, title=name)
     await hass.config_entries.async_reload(entry.entry_id)

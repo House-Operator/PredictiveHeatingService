@@ -2,54 +2,70 @@
   "config": {
     "step": {
       "user": {
-        "title": "Predictive Heating",
-        "description": "Connect the air conditioners and temperature sensors of one heated zone. Target, deadline, margin and mode are entities and can be changed later without this dialog.",
+        "title": "Predictive Heating zone",
+        "description": "Define one heated zone: its AC units and the temperature sensors that measure it. Target, deadline, margin, setpoint and the model are entities and can be changed later without this dialog.",
         "data": {
-          "climates": "Heating units (climate)",
-          "indoor_sensors": "Zone temperature sensors",
+          "name": "Zone name",
+          "climates": "AC units of this zone (climate)",
+          "indoor_sensors": "Temperature sensors of this zone",
           "outdoor_sensor": "Outdoor temperature sensor",
           "zone_method": "How to combine the zone sensors",
           "weekdays": "Weekdays with a deadline",
           "season_entity": "Season entity (optional)",
           "season_attribute": "Season attribute",
           "inhibit_entity": "Inhibit entity (optional)",
+          "after_reached": "When the target is reached",
           "heating_gap": "Setpoint gap that counts as heating (°C)"
         },
         "data_description": {
+          "name": "A zone is a group of AC units that heat the same space and are measured by the same sensors. Add the integration again to create more zones.",
+          "climates": "Each AC unit can belong to one zone only. Per unit you can later choose the controller mode and model.",
+          "indoor_sensors": "These sensors define the zone temperature that the target refers to. Unavailable ones are skipped automatically; if all fail the AC units' own sensors are used.",
           "season_entity": "Control only runs in winter. The attribute must contain \"winter\"; if it is missing, November to March counts as winter. Leave empty to ignore the season.",
-          "inhibit_entity": "While this entity is on, the controller never starts a run (for example an empty-house setback flag).",
-          "heating_gap": "Units without an hvac_action attribute are assumed to heat when the setpoint is this much above their room temperature."
+          "inhibit_entity": "While this entity is on, the zone never starts a run (for example an empty-house setback flag).",
+          "after_reached": "'Hold the target' sets the AC thermostat back to the target temperature once the zone is warm, so it does not keep heating towards the (higher) warm-up setpoint. 'Keep the warm-up setpoint' leaves the AC as it is.",
+          "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature."
         }
       }
     },
     "error": {
       "no_climates": "Select at least one climate entity.",
-      "no_sensors": "Select at least one temperature sensor."
-    },
-    "abort": {
-      "already_configured": "Predictive Heating is already set up."
+      "no_sensors": "Select at least one temperature sensor.",
+      "unit_in_other_zone": "One of these AC units already belongs to another zone."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Predictive Heating wiring",
+        "title": "Zone wiring",
         "data": {
-          "climates": "Heating units (climate)",
-          "indoor_sensors": "Zone temperature sensors",
+          "name": "Zone name",
+          "climates": "AC units of this zone (climate)",
+          "indoor_sensors": "Temperature sensors of this zone",
           "outdoor_sensor": "Outdoor temperature sensor",
           "zone_method": "How to combine the zone sensors",
           "weekdays": "Weekdays with a deadline",
           "season_entity": "Season entity (optional)",
           "season_attribute": "Season attribute",
           "inhibit_entity": "Inhibit entity (optional)",
+          "after_reached": "When the target is reached",
           "heating_gap": "Setpoint gap that counts as heating (°C)"
+        },
+        "data_description": {
+          "name": "A zone is a group of AC units that heat the same space and are measured by the same sensors. Add the integration again to create more zones.",
+          "climates": "Each AC unit can belong to one zone only. Per unit you can later choose the controller mode and model.",
+          "indoor_sensors": "These sensors define the zone temperature that the target refers to. Unavailable ones are skipped automatically; if all fail the AC units' own sensors are used.",
+          "season_entity": "Control only runs in winter. The attribute must contain \"winter\"; if it is missing, November to March counts as winter. Leave empty to ignore the season.",
+          "inhibit_entity": "While this entity is on, the zone never starts a run (for example an empty-house setback flag).",
+          "after_reached": "'Hold the target' sets the AC thermostat back to the target temperature once the zone is warm, so it does not keep heating towards the (higher) warm-up setpoint. 'Keep the warm-up setpoint' leaves the AC as it is.",
+          "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature."
         }
       }
     },
     "error": {
       "no_climates": "Select at least one climate entity.",
-      "no_sensors": "Select at least one temperature sensor."
+      "no_sensors": "Select at least one temperature sensor.",
+      "unit_in_other_zone": "One of these AC units already belongs to another zone."
     }
   },
   "selector": {
@@ -70,16 +86,34 @@
         "sat": "Saturday",
         "sun": "Sunday"
       }
+    },
+    "after_reached": {
+      "options": {
+        "hold_target": "Hold the target temperature",
+        "keep_setpoint": "Keep the warm-up setpoint"
+      }
     }
   },
   "entity": {
     "sensor": {
-      "zone_temperature": {"name": "Zone temperature"},
-      "outdoor_temperature": {"name": "Outdoor temperature"},
-      "predicted_temperature": {"name": "Predicted temperature at deadline"},
-      "heating_duration": {"name": "Predicted heating duration"},
-      "recommended_start": {"name": "Recommended start"},
-      "next_deadline": {"name": "Next deadline"},
+      "zone_temperature": {
+        "name": "Zone temperature"
+      },
+      "outdoor_temperature": {
+        "name": "Outdoor temperature"
+      },
+      "predicted_temperature": {
+        "name": "Predicted temperature at deadline"
+      },
+      "heating_duration": {
+        "name": "Predicted heating duration"
+      },
+      "recommended_start": {
+        "name": "Recommended start"
+      },
+      "next_deadline": {
+        "name": "Next deadline"
+      },
       "status": {
         "name": "Status",
         "state": {
@@ -96,47 +130,144 @@
           "no_units": "No units"
         }
       },
-      "active_model": {"name": "Active model"},
-      "model_error": {"name": "Model error (MAE)"},
-      "windows_learned": {"name": "Windows learned"}
+      "active_model": {
+        "name": "Active model"
+      },
+      "model_error": {
+        "name": "Model error (MAE)"
+      },
+      "windows_learned": {
+        "name": "Windows learned"
+      },
+      "summary": {
+        "name": "Summary"
+      },
+      "unit_state": {
+        "state": {
+          "unavailable": "Unavailable",
+          "off": "Off",
+          "heating": "Heating",
+          "idle": "On, at setpoint",
+          "other": "Other mode"
+        }
+      },
+      "unit_start": {}
     },
     "binary_sensor": {
-      "deadline_at_risk": {"name": "Deadline at risk"},
-      "heating_run": {"name": "Heating run"},
-      "data_problem": {"name": "Data problem"}
+      "deadline_at_risk": {
+        "name": "Deadline at risk"
+      },
+      "heating_run": {
+        "name": "Heating run"
+      },
+      "data_problem": {
+        "name": "Data problem"
+      }
     },
     "number": {
-      "target_temperature": {"name": "Target temperature"},
-      "safety_margin": {"name": "Safety margin"},
-      "heating_setpoint": {"name": "Heating setpoint"}
+      "target_temperature": {
+        "name": "Target temperature (zone)"
+      },
+      "safety_margin": {
+        "name": "Safety margin"
+      },
+      "heating_setpoint": {
+        "name": "Warm-up AC setpoint"
+      }
     },
     "time": {
-      "deadline_time": {"name": "Deadline"}
+      "deadline_time": {
+        "name": "Deadline"
+      }
     },
     "switch": {
-      "enabled": {"name": "Enabled"},
-      "heat_now": {"name": "Heat now"}
+      "enabled": {
+        "name": "Enabled"
+      },
+      "heat_now": {
+        "name": "Heat now"
+      }
     },
     "select": {
-      "mode": {
-        "name": "Mode",
-        "state": {"observe": "Observe only", "control": "Control"}
+      "model": {
+        "name": "Default model",
+        "state": {
+          "auto": "Auto (best so far)",
+          "per_unit_rc": "Per unit RC",
+          "per_unit_rc_fast": "Per unit RC (fast adapting)",
+          "per_unit_rc_stable": "Per unit RC (stable)",
+          "lumped_rc": "Lumped RC",
+          "constant_rate": "Constant rate (baseline)"
+        }
       },
-      "model": {"name": "Model"}
+      "unit_mode": {
+        "state": {
+          "disabled": "Disabled",
+          "observe": "Observe only",
+          "control": "Control"
+        }
+      },
+      "unit_model": {
+        "state": {
+          "default": "Zone default",
+          "auto": "Auto (best so far)",
+          "per_unit_rc": "Per unit RC",
+          "per_unit_rc_fast": "Per unit RC (fast adapting)",
+          "per_unit_rc_stable": "Per unit RC (stable)",
+          "lumped_rc": "Lumped RC",
+          "constant_rate": "Constant rate (baseline)"
+        }
+      }
     }
   },
   "services": {
     "reset_model": {
       "name": "Reset model",
       "description": "Forget what a model (or all models) learned.",
-      "fields": {"model": {"name": "Model", "description": "Model key, for example per_unit_rc. Empty resets all."}}
+      "fields": {
+        "model": {
+          "name": "Model",
+          "description": "Model key, for example per_unit_rc. Empty resets all."
+        },
+        "zone": {
+          "name": "Zone",
+          "description": "Zone name; empty applies to every zone."
+        }
+      }
     },
     "import_history": {
       "name": "Import history",
       "description": "Teach the models from the recorder history.",
-      "fields": {"days": {"name": "Days", "description": "How many days to replay."}}
+      "fields": {
+        "days": {
+          "name": "Days",
+          "description": "How many days to replay."
+        },
+        "zone": {
+          "name": "Zone",
+          "description": "Zone name; empty applies to every zone."
+        }
+      }
     },
-    "heat_now": {"name": "Heat now", "description": "Start heating immediately with all available units until the target is reached."},
-    "cancel_run": {"name": "Cancel run", "description": "Stop the active heating run (the units keep their current settings)."}
+    "heat_now": {
+      "name": "Heat now",
+      "description": "Start heating immediately with all available units until the target is reached.",
+      "fields": {
+        "zone": {
+          "name": "Zone",
+          "description": "Zone name; empty applies to every zone."
+        }
+      }
+    },
+    "cancel_run": {
+      "name": "Cancel run",
+      "description": "Stop the active heating run (the units keep their current settings).",
+      "fields": {
+        "zone": {
+          "name": "Zone",
+          "description": "Zone name; empty applies to every zone."
+        }
+      }
+    }
   }
 }

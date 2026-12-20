@@ -6,6 +6,7 @@ DOMAIN = "predictive_heating"
 STORAGE_VERSION = 1
 
 # --- wiring (config entry, changed in the options flow) ---------------------
+CONF_NAME = "name"
 CONF_CLIMATES = "climates"
 CONF_INDOOR_SENSORS = "indoor_sensors"
 CONF_OUTDOOR_SENSOR = "outdoor_sensor"
@@ -15,6 +16,10 @@ CONF_SEASON_ENTITY = "season_entity"
 CONF_SEASON_ATTRIBUTE = "season_attribute"
 CONF_INHIBIT_ENTITY = "inhibit_entity"
 CONF_HEATING_GAP = "heating_gap"
+CONF_AFTER_REACHED = "after_reached"
+
+AFTER_HOLD_TARGET = "hold_target"
+AFTER_KEEP_SETPOINT = "keep_setpoint"
 
 DEFAULT_WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"]
 WEEKDAY_INDEX = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
@@ -27,12 +32,16 @@ SETTING_MARGIN = "margin_min"
 SETTING_SETPOINT = "setpoint"
 SETTING_DEADLINE = "deadline"  # "HH:MM"
 SETTING_ENABLED = "enabled"
-SETTING_MODE = "mode"
-SETTING_MODEL = "model"
+SETTING_MODEL = "model"  # the zone's default model
+SETTING_UNIT_MODES = "unit_modes"
+SETTING_UNIT_MODELS = "unit_models"
 
-MODE_OBSERVE = "observe"
-MODE_CONTROL = "control"
-MODES = [MODE_OBSERVE, MODE_CONTROL]
+# What a single AC unit is allowed to do
+UNIT_DISABLED = "disabled"  # ignored: not planned, never commanded
+UNIT_OBSERVE = "observe"  # part of the recommendation, never commanded
+UNIT_CONTROL = "control"  # part of the recommendation and commanded
+UNIT_MODES = [UNIT_DISABLED, UNIT_OBSERVE, UNIT_CONTROL]
+MODEL_DEFAULT = "default"  # a unit follows the zone's default model
 
 DEFAULT_SETTINGS = {
     SETTING_TARGET: 23.0,
@@ -40,9 +49,9 @@ DEFAULT_SETTINGS = {
     SETTING_SETPOINT: 25.0,
     SETTING_DEADLINE: "07:10",
     SETTING_ENABLED: True,
-    SETTING_MODE: MODE_OBSERVE,  # nothing is ever switched until the user opts in
     SETTING_MODEL: "auto",
 }
+DEFAULT_UNIT_MODE = UNIT_OBSERVE  # nothing is ever switched until the user opts in per unit
 
 # --- behaviour ---------------------------------------------------------------
 UPDATE_INTERVAL_MIN = 2

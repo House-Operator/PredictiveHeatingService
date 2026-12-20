@@ -12,57 +12,115 @@ against each other, and shows what it is thinking as entities.
 
 Design background: [plan.md](plan.md), [architecture.md](architecture.md).
 
+## Concepts
+
+- **Zone** – a group of AC units that heat the same space, plus the temperature sensors that
+  measure it. Every zone is its own entry (*Add integration* again for another zone), with its
+  own device, models, deadline, target and history. An AC unit belongs to exactly one zone.
+- **AC controller** – every AC unit in a zone has its own controller with two settings:
+  - *Controller mode*: `disabled` (ignored completely), `observe` (part of the recommendation,
+    never commanded – the default) or `control` (part of the recommendation and commanded).
+  - *Model*: `default` (follow the zone's default model), `auto` (best model so far) or a
+    specific model. **The unit setting overrides the zone default.**
+
+### What it changes on an AC – and what it never does
+
+The integration only writes two things: the **temperature setpoint** and the **fan speed**
+(`climate.set_temperature`, `climate.set_fan_mode`; any other service is refused in code). It
+**never powers a unit on or off and never changes its HVAC mode.** Consequences:
+
+- Only units that are *already on in a heating mode* (`heat` / `heat_cool`) take part in the plan.
+  A unit that is off, or in cool / dry / fan-only, has the role `not_on`, is left exactly as it is,
+  and is planned around. If you switch it on, it joins the plan on the next update; if you switch it
+  off during a run, it is not switched back on.
+- It fits ACs that stay on all winter (for example at a setback setpoint) and are only nudged
+  up before the deadline.
+
+### Target temperature vs. heating setpoint
+
+These are two different temperatures on two different devices:
+
+| | Target temperature (zone) | Warm-up AC setpoint |
+|---|---|---|
+| What it is | What the **zone sensors** should show at the deadline (default 23 °C). | What is written into each **AC's own thermostat** while it warms the zone up (default 25 °C). |
+| Used for | The goal of the prediction and of the start-time search. | Making the AC run at full power. |
+| Why they differ | – | An AC measures the warm air next to itself, so with its setpoint at 23 °C it would throttle long before the *room* is 23 °C. A setpoint above the target keeps it at full power until the zone sensors reach the target. |
+
+When the zone reaches the target the run ends, the fan goes to `quiet`, and – with the zone
+option **When the target is reached = Hold the target temperature** (default) – the AC's
+setpoint is set back to the target so it does not keep heating towards 25 °C. Choose *Keep the
+warm-up setpoint* to leave the AC untouched.
+
 ## Install
 
 1. Copy `custom_components/predictive_heating` to `<config>/custom_components/predictive_heating`
-   (on your Kubernetes install: into the config volume).
-2. Restart Home Assistant.
-3. *Settings → Devices & services → Add integration → Predictive Heating*, then pick:
-   - the heating units (`climate.*`) — here the living-room and dining-room ACs,
-   - the zone temperature sensors — here the two return-air sensors and the kitchen sensor,
-   - the outdoor temperature sensor (`sensor.outside_temperature`),
-   - optional: the season entity (`sensor.electrohold_tariffs_current_price`, attribute `season`) —
-     control only runs in winter, calendar fallback Nov–Mar,
-   - optional: an *inhibit* entity — while it is `on` the controller never starts a run
-     (use `input_boolean.climate_setback_active_house_empty`).
+   and restart Home Assistant.
+2. *Settings → Devices & services → Add integration → Predictive Heating*, then define a zone:
+   - a name, the AC units (`climate.*`), the temperature sensors of this zone,
+   - the outdoor temperature sensor,
+   - optional season entity (control only runs in winter; attribute must be `winter`, calendar
+     fallback Nov–Mar) and an *inhibit* entity (while `on`, the zone never starts a run),
+   - weekdays with a deadline.
+3. Repeat for further zones.
 
-On first start it replays the last 14 days of recorder history so the models are
-not blind (`predictive_heating.import_history` repeats this).
+On first start each zone replays the last 14 days of recorder history so the models are not blind
+(`predictive_heating.import_history` repeats this).
 
 ## Safe rollout
 
-| Mode | What happens |
+Every AC starts in **observe**. Nothing is ever commanded until you set an AC's *controller* to
+`control`. Suggested path: run in observe for a week, compare *Recommended start* and each AC's
+*start time* with what you would have done, check *Model error (MAE)*, then switch the units you
+trust to `control`. `Heat now` always works for the enabled units.
+
+In control mode: commands only where a unit differs from the wanted state; at most 3 attempts per
+run; a failing unit never aborts the run; never starts while the inhibit entity is on, outside
+winter or when the zone is disabled (an active run is aborted without touching the units); a unit
+switched back to observe/disabled stops being managed immediately; one run per deadline; a run
+ends after 4 hours at the latest; while the model has few observations the margin is raised to 30
+minutes; a run survives a Home Assistant restart.
+
+## Unavailable sensors and ACs
+
+Failures degrade the result instead of stopping it:
+
+| What fails | What happens |
 |---|---|
-| **observe** (default) | Learns, predicts, shows the recommended start. **Never sends a command.** |
-| **control** | At the recommended start it sets the chosen units to heat, the *heating setpoint* and fan `low`; when the zone reaches the target it sets the fan to `quiet` and ends the run. |
+| One zone sensor | The remaining sensors are averaged (or median/first, as configured). |
+| All zone sensors | The ACs' own room temperature is used (*problem*: `zone_temperature_from_units`). |
+| Outdoor sensor | The last known value is used; with none ever seen, 5 °C is assumed (*problem*: `outdoor_assumed`). |
+| One AC unit | It is dropped from the plan (role `unavailable`; `not_on` if it is merely off); the others are planned alone. It rejoins automatically when it returns. |
+| All ACs and all sensors | Nothing to recommend with: status `no_data`. |
 
-Suggested path: run in *observe* for a week and compare **Recommended start**
-with when your morning automation actually started; check **Model error (MAE)**;
-then switch the *Mode* select to *control* and disable the old morning automation.
-`Heat now` (switch/service) always works, in any mode.
-
-Safety behaviour in control mode: commands only where a unit differs from the wanted state;
-at most 3 attempts per run; a failing unit never aborts the run; never starts while the
-inhibit entity is on, outside winter, or when disabled (an active run is aborted without
-touching the units); one run per deadline; a run ends after 4 hours at the latest; while the
-model has few observations the safety margin is raised to 30 minutes; a run survives a Home
-Assistant restart (it is re-applied once, idempotently).
+Learning is stricter than planning: a sample is only learned from when the zone temperature comes
+from the configured sensors, the outdoor value is fresh, and every AC's state is known. When the
+set of contributing sensors changes (a sensor drops out and the average jumps) the current learning
+window is discarded so the jump is never mistaken for heating.
 
 ## Entities
 
-Everything lives on one device, so no helpers are needed.
+One device per zone.
 
-- Sensors: zone temperature, outdoor temperature, **predicted temperature at deadline**,
-  **predicted heating duration**, **recommended start**, next deadline, **status**,
-  active model, **model error (MAE)**, windows learned. Attributes of *status* show the
-  four unit combinations the planner evaluated, problems (unavailable sensors …) and the last
-  decisions; *model error* carries the comparison of all models; *windows learned* the
-  outcome of the recent runs.
-- Binary sensors: **deadline at risk**, heating run, data problem.
-- Controls: target temperature, safety margin, heating setpoint, deadline time, enabled,
-  mode (observe/control), model (auto or a specific one), heat now.
-- Services: `predictive_heating.reset_model`, `import_history`, `heat_now`, `cancel_run`.
-- Diagnostics download contains the settings, model comparison, outcomes and decision log.
+- Zone sensors: **summary** (a sentence such as *"Living area: 19.4 °C, target 23.0 °C by Mon
+  07:10. Start Living, Dining at 05:42 (in 1 h 20 min) …"*), zone temperature, outdoor
+  temperature, predicted temperature at deadline, predicted heating duration, recommended start,
+  next deadline, status, active model, model error (MAE), windows learned.
+- **Per AC unit**: *state* (off / heating / on at setpoint / other / unavailable, with hvac mode,
+  setpoint, fan, its own temperature, role in the plan, model used, start times), *start time*
+  (when the plan switches it on; empty if it is not needed), *controller* (disabled / observe /
+  control) and *model* (default / auto / a model).
+- Zone controls: target temperature, safety margin, warm-up AC setpoint, deadline, enabled,
+  default model, heat now. Binary sensors: deadline at risk, heating run, data problem.
+- Services (optional `zone` field to address one zone): `reset_model`, `import_history`,
+  `heat_now`, `cancel_run`.
+
+### Diagnostics
+
+*Settings → Devices & services → Predictive Heating → ⋮ → Download diagnostics* lists, per AC
+unit and in the Home Assistant time zone: when it should be started **in the plan**
+(`start_in_plan`) and when it would have to start **if it heated alone** (`start_if_alone`), whether
+it can reach the target alone, its state, controller mode, model, plus the model comparison, run
+outcomes, decision log and current problems.
 
 ## How it works
 
@@ -74,15 +132,16 @@ climates ─> which units are heating (hvac_action, else setpoint − unit tempe
         samples every 2 min ──> windows (15–45 min, one heating pattern, first 4 min after a switch skipped)
               │
               ▼  every model first PREDICTS the window, then learns from it
-      ┌── per_unit_rc : dT/dt = q_living·u_living + q_dining·u_dining − k·(T − T_out)
+      ┌── per_unit_rc (+ fast / stable variants) : dT/dt = Σ q_i·u_i − k·(T − T_out)
       ├── lumped_rc   : dT/dt = q·[any unit] − k·(T − T_out)
-      └── constant_rate (baseline)         non-negative, forgetting 0.97/window, weak prior
+      └── constant_rate (baseline)         non-negative, forgetting per window, weak prior
               │
               ▼
    rolling out-of-sample error per model ──> "auto" picks the best
               │
               ▼
-   planner: simulate every unit combination, latest start that still reaches the target
+   planner: zone model = default model's heat loss + each AC's gain from ITS model;
+            simulate every combination of the planned ACs, latest start that still reaches the target
             `margin` minutes before the deadline, cheapest feasible combination wins
 ```
 
@@ -115,9 +174,10 @@ uv venv /tmp/phvenv && uv pip install -p /tmp/phvenv pytest-homeassistant-custom
   learning on synthetic data with known parameters, model comparison, persistence,
   planner, and a **closed loop** (learn a week, then simulate mornings: the zone ends within
   ±0.4 °C of the target without starting absurdly early).
-- `tests/test_integration.py` — Home Assistant: config flow, entities, observe mode sends
-  nothing, control start/finish/fan, inhibit, winter gating, service failure and retries,
-  restart resume, unavailable sensors.
+- `tests/test_integration.py` — Home Assistant: zones and the one-zone-per-AC rule, per-AC modes
+  and model overrides, observe sends nothing, control start/finish/fan/hold-target, inhibit, winter
+  gating, service failure and retries, restart resume, unavailable sensors and ACs, sensor
+  dropout, local-time diagnostics.
 
 Not tested: real air conditioners. Run *observe* first.
 
