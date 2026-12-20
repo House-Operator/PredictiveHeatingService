@@ -14,6 +14,12 @@
       "groupName": "python dependencies (minor and patch)"
     },
     {
+      "description": "The Python version is dictated by Home Assistant (>=3.14.2), never bump it on its own",
+      "matchManagers": ["pyenv"],
+      "matchDepNames": ["python"],
+      "enabled": false
+    },
+    {
       "description": "GitHub Action updates in one PR, pinned to a commit SHA as the organisation requires",
       "matchManagers": ["github-actions"],
       "groupName": "github actions"
