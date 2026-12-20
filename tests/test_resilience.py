@@ -4,16 +4,23 @@ Every scenario runs against fake ACs that keep the setpoint and fan they are tol
 so a unit that comes back online with the wrong values can be seen being corrected.
 """
 
+# pyright: reportPrivateUsage=false
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 
-from homeassistant.core import HomeAssistant
+from custom_components.predictive_heating import PredictiveHeatingConfigEntry
+from custom_components.predictive_heating.coordinator import PredictiveHeatingCoordinator
+from homeassistant.components.recorder.core import Recorder
+from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from .helpers import approx, get_state
 from .test_integration import (
     DINING,
     LIVING,
@@ -29,17 +36,19 @@ from .test_integration import (
 
 
 @pytest.fixture(autouse=True)
-def _env(recorder_mock, enable_custom_integrations, freezer):
+def _env(recorder_mock: Recorder, enable_custom_integrations: None, freezer: FrozenDateTimeFactory) -> None:
     freezer.move_to("2026-12-21T06:00:00+02:00")  # Monday, 70 minutes before the 07:10 deadline
-    yield
 
 
-def fake_acs(hass: HomeAssistant, fail_for: str | None = None) -> list[tuple[str, str, object]]:
+type Command = tuple[str, str, Any]  # (kind, entity, value)
+
+
+def fake_acs(hass: HomeAssistant, fail_for: str | None = None) -> list[Command]:
     """Climate services that behave like a real AC: they store what they are told."""
-    log: list[tuple[str, str, object]] = []
+    log: list[Command] = []
 
-    def _unit(call) -> str:
-        entity = call.data["entity_id"]
+    def _unit(call: ServiceCall) -> str:
+        entity: str = call.data["entity_id"]
         state = hass.states.get(entity)
         if state is None or state.state in ("unavailable", "unknown"):
             raise HomeAssistantError(f"{entity} is unavailable")
@@ -47,33 +56,35 @@ def fake_acs(hass: HomeAssistant, fail_for: str | None = None) -> list[tuple[str
             raise HomeAssistantError(f"{entity} refused")
         return entity
 
-    async def set_temperature(call) -> None:
+    async def set_temperature(call: ServiceCall) -> None:
         entity = _unit(call)
-        state = hass.states.get(entity)
+        state = get_state(hass, entity)
         hass.states.async_set(entity, state.state, {**state.attributes, "temperature": call.data["temperature"]})
         log.append(("temperature", entity, call.data["temperature"]))
 
-    async def set_fan_mode(call) -> None:
+    async def set_fan_mode(call: ServiceCall) -> None:
         entity = _unit(call)
-        state = hass.states.get(entity)
+        state = get_state(hass, entity)
         hass.states.async_set(entity, state.state, {**state.attributes, "fan_mode": call.data["fan_mode"]})
         log.append(("fan", entity, call.data["fan_mode"]))
 
-    async def set_hvac_mode(call) -> None:  # must never be called
+    async def set_hvac_mode(call: ServiceCall) -> None:  # must never be called
         log.append(("hvac_mode", call.data["entity_id"], call.data["hvac_mode"]))
 
-    hass.services.async_register("climate", "set_temperature", set_temperature)
-    hass.services.async_register("climate", "set_fan_mode", set_fan_mode)
-    hass.services.async_register("climate", "set_hvac_mode", set_hvac_mode)
+    hass.services.async_register("climate", "set_temperature", set_temperature)  # pyright: ignore[reportUnknownMemberType]
+    hass.services.async_register("climate", "set_fan_mode", set_fan_mode)  # pyright: ignore[reportUnknownMemberType]
+    hass.services.async_register("climate", "set_hvac_mode", set_hvac_mode)  # pyright: ignore[reportUnknownMemberType]
     return log
 
 
-def sensors(hass: HomeAssistant, living="15.0", dining="15.0", out="0.0") -> None:
+def sensors(
+    hass: HomeAssistant, living: str | None = "15.0", dining: str | None = "15.0", out: str | None = "0.0"
+) -> None:
     for entity, value in ((S_LIVING, living), (S_DINING, dining), (S_OUT, out)):
         hass.states.async_set(entity, "unavailable" if value is None else str(value), {"device_class": "temperature"})
 
 
-async def control_all_at_once(c) -> None:
+async def control_all_at_once(c: PredictiveHeatingCoordinator) -> None:
     """Every unit in control mode before the first update that can start a run."""
     for unit in c.climates:
         c.unit_modes[unit] = "control"
@@ -85,11 +96,13 @@ def drop(hass: HomeAssistant, *units: str) -> None:
         hass.states.async_set(unit, "unavailable")
 
 
-def commands(log, entity: str | None = None, kind: str | None = None) -> list:
+def commands(log: list[Command], entity: str | None = None, kind: str | None = None) -> list[Command]:
     return [x for x in log if (entity is None or x[1] == entity) and (kind is None or x[0] == kind)]
 
 
-async def cold_morning_zone(hass, freezer, hour: str = "04:00", zone: float = 20.0):
+async def cold_morning_zone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, hour: str = "04:00", zone: float = 20.0
+) -> tuple[PredictiveHeatingConfigEntry, PredictiveHeatingCoordinator, list[Command]]:
     """Zone a little below the target, ACs on in heat and in control, 3 hours before the deadline."""
     freezer.move_to(f"2026-12-21T{hour}:00+02:00")
     set_house(hass, zone=zone)
@@ -103,9 +116,12 @@ async def cold_morning_zone(hass, freezer, hour: str = "04:00", zone: float = 20
 
 
 # --- an AC unit that is unavailable when the warm-up has to start ------------------------
-async def test_ac_online_five_minutes_after_the_planned_start_gets_the_warm_up_late(hass, freezer) -> None:
-    entry, c, log = await cold_morning_zone(hass, freezer)
+async def test_ac_online_five_minutes_after_the_planned_start_gets_the_warm_up_late(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    _, c, log = await cold_morning_zone(hass, freezer)
     start = c.data.recommended_start
+    assert start is not None
 
     # both ACs drop out a few minutes before the planned start and stay away for 5 minutes
     freezer.move_to(start - timedelta(minutes=3))
@@ -125,32 +141,37 @@ async def test_ac_online_five_minutes_after_the_planned_start_gets_the_warm_up_l
     await tick(hass, freezer, 2)
     assert c.run is not None
     assert c.data.status == "heating"
-    assert {e for k, e, v in commands(log, kind="temperature")} == {LIVING, DINING}
-    assert {v for k, e, v in commands(log, kind="temperature")} == {25.0}
-    assert {v for k, e, v in commands(log, kind="fan")} == {"low"}
+    assert {e for _, e, _ in commands(log, kind="temperature")} == {LIVING, DINING}
+    assert {v for _, _, v in commands(log, kind="temperature")} == {25.0}
+    assert {v for _, _, v in commands(log, kind="fan")} == {"low"}
     assert not commands(log, kind="hvac_mode")  # power and mode are never touched
 
 
-async def test_one_unit_unavailable_at_the_start_the_other_one_heats_alone(hass, freezer) -> None:
-    entry, c, log = await cold_morning_zone(hass, freezer)
+async def test_one_unit_unavailable_at_the_start_the_other_one_heats_alone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    _, c, log = await cold_morning_zone(hass, freezer)
     start = c.data.recommended_start
+    assert start is not None
     freezer.move_to(start + timedelta(minutes=1))
     sensors(hass)
     drop(hass, DINING)
     await tick(hass, freezer, 2)
     assert c.run is not None and c.run["units"] == [0]  # only the living room AC
-    assert {e for k, e, v in commands(log)} == {LIVING}
+    assert {e for _, e, _ in commands(log)} == {LIVING}
 
     # the other unit coming back mid-run is left alone: its warm-up belongs to the next run
     set_climate(hass, DINING, "heat", 18, 15.0)
     before = len(log)
     await tick(hass, freezer, 2)
     await tick(hass, freezer, 2)
-    assert all(e == LIVING for k, e, v in log[before:])
+    assert all(e == LIVING for _, e, _ in log[before:])
 
 
-async def test_ac_back_only_after_the_deadline_gets_no_warm_up_that_morning(hass, freezer) -> None:
-    entry, c, log = await cold_morning_zone(hass, freezer)
+async def test_ac_back_only_after_the_deadline_gets_no_warm_up_that_morning(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    _, c, log = await cold_morning_zone(hass, freezer)
     freezer.move_to("2026-12-21T07:05:00+02:00")
     sensors(hass)
     drop(hass, LIVING, DINING)
@@ -163,10 +184,12 @@ async def test_ac_back_only_after_the_deadline_gets_no_warm_up_that_morning(hass
     set_climate(hass, DINING, "heat", 18, 15.0)
     await tick(hass, freezer, 2)
     assert c.run is None and not log
-    assert c.data.deadline.day == 22  # the next deadline is tomorrow's
+    assert c.data.deadline is not None and c.data.deadline.day == 22  # the next deadline is tomorrow's
 
 
-async def test_all_acs_unavailable_means_no_units_and_no_commands(hass, freezer) -> None:
+async def test_all_acs_unavailable_means_no_units_and_no_commands(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     set_house(hass, zone=15.0)
     log = fake_acs(hass)
     entry = await setup(hass, freezer)
@@ -180,18 +203,20 @@ async def test_all_acs_unavailable_means_no_units_and_no_commands(hass, freezer)
     await tick(hass, freezer, 2)
     assert not log  # nothing to command, nothing raised
     assert c.data.problems.count(f"unit_unavailable:{LIVING}") == 1
-    assert hass.states.get(entity_id(hass, "binary_sensor", "data_problem")).state == "on"
+    assert get_state(hass, entity_id(hass, "binary_sensor", "data_problem")).state == "on"
 
 
 # --- an AC unit that drops out and comes back during a warm-up --------------------------
-async def test_unit_drops_out_mid_run_and_gets_the_setpoint_again_when_back(hass, freezer) -> None:
+async def test_unit_drops_out_mid_run_and_gets_the_setpoint_again_when_back(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     set_house(hass, zone=15.0)
     log = fake_acs(hass)
     entry = await setup(hass, freezer)
     c = entry.runtime_data
     await control_all_at_once(c)
     assert c.run is not None and c.run["units"] == [0, 1]
-    assert {v for k, e, v in commands(log, LIVING, "temperature")} == {25.0}
+    assert {v for _, _, v in commands(log, LIVING, "temperature")} == {25.0}
 
     drop(hass, LIVING)
     sensors(hass, living="15.5", dining="15.5")
@@ -209,7 +234,9 @@ async def test_unit_drops_out_mid_run_and_gets_the_setpoint_again_when_back(hass
     assert not commands(log, kind="hvac_mode")
 
 
-async def test_restart_while_a_unit_is_unavailable_then_it_returns(hass, freezer) -> None:
+async def test_restart_while_a_unit_is_unavailable_then_it_returns(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     set_house(hass, zone=15.0)
     log = fake_acs(hass)
     entry = await setup(hass, freezer)
@@ -232,40 +259,44 @@ async def test_restart_while_a_unit_is_unavailable_then_it_returns(hass, freezer
     assert commands(log, LIVING, "temperature")[-1][2] == 25.0
 
 
-async def test_a_unit_that_refuses_commands_does_not_stop_the_other_one(hass, freezer) -> None:
+async def test_a_unit_that_refuses_commands_does_not_stop_the_other_one(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     set_house(hass, zone=15.0)
     log = fake_acs(hass, fail_for=LIVING)
     entry = await setup(hass, freezer)
     c = entry.runtime_data
     await control_all_at_once(c)
     assert c.run is not None
-    assert {e for k, e, v in commands(log, kind="temperature")} == {DINING}
+    assert {e for _, e, _ in commands(log, kind="temperature")} == {DINING}
     assert any(p.startswith(f"control_failed:{LIVING}") for p in c.data.problems)
-    assert hass.states.get(entity_id(hass, "binary_sensor", "data_problem")).state == "on"
+    assert get_state(hass, entity_id(hass, "binary_sensor", "data_problem")).state == "on"
 
 
 # --- zone temperature sensors -----------------------------------------------------------
-async def test_one_zone_sensor_down_uses_the_other_and_comes_back(hass, freezer) -> None:
+async def test_one_zone_sensor_down_uses_the_other_and_comes_back(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     set_house(hass, zone=15.0)
     fake_acs(hass)
     sensors(hass, living="18.0", dining="20.0")
     entry = await setup(hass, freezer)
     c = entry.runtime_data
-    assert c.data.zone_temp == pytest.approx(19.0)  # mean of both
+    assert c.data.zone_temp == approx(19.0)  # mean of both
 
     sensors(hass, living="18.0", dining="unknown")
     await c.async_refresh()
-    assert c.data.zone_temp == pytest.approx(18.0) and c.data.zone_source == "sensors"
+    assert c.data.zone_temp == approx(18.0) and c.data.zone_source == "sensors"
     assert f"indoor_unavailable:{S_DINING}" in c.data.problems
     assert c.data.status not in ("no_data", "no_units")
 
     sensors(hass, living="18.0", dining="20.0")
     await c.async_refresh()
-    assert c.data.zone_temp == pytest.approx(19.0)
+    assert c.data.zone_temp == approx(19.0)
     assert not any(p.startswith("indoor_unavailable") for p in c.data.problems)
 
 
-async def test_a_sensor_that_stopped_reporting_is_ignored(hass, freezer) -> None:
+async def test_a_sensor_that_stopped_reporting_is_ignored(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     set_house(hass, zone=15.0)
     fake_acs(hass)
     sensors(hass, living="18.0", dining="20.0")
@@ -276,11 +307,13 @@ async def test_a_sensor_that_stopped_reporting_is_ignored(hass, freezer) -> None
     hass.states.async_set(S_LIVING, "18.0", {"device_class": "temperature"})
     hass.states.async_set(S_OUT, "0.0", {"device_class": "temperature"})
     await c.async_refresh()
-    assert c.data.zone_temp == pytest.approx(18.0)  # not the mean with a 100 minute old value
+    assert c.data.zone_temp == approx(18.0)  # not the mean with a 100 minute old value
     assert f"indoor_unavailable:{S_DINING}" in c.data.problems
 
 
-async def test_all_zone_sensors_lost_mid_run_the_run_follows_the_ac_readings(hass, freezer) -> None:
+async def test_all_zone_sensors_lost_mid_run_the_run_follows_the_ac_readings(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     set_house(hass, zone=15.0)
     log = fake_acs(hass)
     entry = await setup(hass, freezer)
@@ -289,15 +322,18 @@ async def test_all_zone_sensors_lost_mid_run_the_run_follows_the_ac_readings(has
     assert c.run is not None
     sensors(hass, living=None, dining=None)
     for unit in (LIVING, DINING):  # the ACs' own sensors read the target
-        state = hass.states.get(unit)
+        state = get_state(hass, unit)
         hass.states.async_set(unit, state.state, {**state.attributes, "current_temperature": 23.5})
     await tick(hass, freezer, 2)
     assert c.data.zone_source == "units" and "zone_temperature_from_units" in c.data.problems
-    assert c.run is None and c.engine.outcomes.last["result"] == "reached"
+    last = c.engine.outcomes.last
+    assert c.run is None and last is not None and last["result"] == "reached"
     assert commands(log, kind="fan")[-1][2] == "quiet"
 
 
-async def test_no_temperature_at_all_never_ends_a_run_as_reached(hass, freezer) -> None:
+async def test_no_temperature_at_all_never_ends_a_run_as_reached(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     set_house(hass, zone=15.0)
     log = fake_acs(hass)
     entry = await setup(hass, freezer)
@@ -306,7 +342,7 @@ async def test_no_temperature_at_all_never_ends_a_run_as_reached(hass, freezer) 
     assert c.run is not None
     sensors(hass, living=None, dining=None)
     for unit in (LIVING, DINING):
-        state = hass.states.get(unit)
+        state = get_state(hass, unit)
         hass.states.async_set(unit, state.state, {**state.attributes, "current_temperature": None})
     log.clear()
     await tick(hass, freezer, 2)
@@ -317,7 +353,9 @@ async def test_no_temperature_at_all_never_ends_a_run_as_reached(hass, freezer) 
 
 
 # --- outdoor sensor -----------------------------------------------------------------------
-async def test_outdoor_sensor_lost_is_remembered_then_stale_never_invented(hass, freezer) -> None:
+async def test_outdoor_sensor_lost_is_remembered_then_stale_never_invented(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     set_house(hass, zone=15.0, out=3.0)
     fake_acs(hass)
     entry = await setup(hass, freezer)
@@ -341,7 +379,9 @@ async def test_outdoor_sensor_lost_is_remembered_then_stale_never_invented(hass,
     assert c.data.outdoor_source == "sensor" and c.data.outdoor_temp == 2.0
 
 
-async def test_outdoor_sensor_never_seen_uses_the_assumed_value_without_learning(hass, freezer) -> None:
+async def test_outdoor_sensor_never_seen_uses_the_assumed_value_without_learning(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     set_house(hass, zone=15.0)
     fake_acs(hass)
     hass.states.async_set(S_OUT, "unknown")
@@ -356,7 +396,9 @@ async def test_outdoor_sensor_never_seen_uses_the_assumed_value_without_learning
 
 
 # --- the entities around it ---------------------------------------------------------------
-async def test_inhibit_entity_unavailable_is_ignored_but_reported(hass, freezer) -> None:
+async def test_inhibit_entity_unavailable_is_ignored_but_reported(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     set_house(hass, zone=15.0)
     log = fake_acs(hass)
     hass.states.async_set("input_boolean.setback", "unavailable")
@@ -368,7 +410,9 @@ async def test_inhibit_entity_unavailable_is_ignored_but_reported(hass, freezer)
     assert not c.data.inhibited
 
 
-async def test_season_attribute_missing_falls_back_to_the_calendar(hass, freezer) -> None:
+async def test_season_attribute_missing_falls_back_to_the_calendar(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     set_house(hass, zone=15.0)
     fake_acs(hass)
     hass.states.async_set("sensor.tariff", "1", {})  # no "season" attribute

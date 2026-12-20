@@ -1,9 +1,11 @@
 """Tests of the pure-Python core (no Home Assistant needed)."""
 
+# pyright: reportPrivateUsage=false
 from __future__ import annotations
 
 import random
 from datetime import datetime, time, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -11,12 +13,14 @@ import pytest
 from custom_components.predictive_heating.core import predictor as P
 from custom_components.predictive_heating.core.engine import AUTO, Engine
 from custom_components.predictive_heating.core.heating import infer_heating
-from custom_components.predictive_heating.core.history import ClimateRow, UnitHistory, build_samples
+from custom_components.predictive_heating.core.history import ClimateRow, Series, UnitHistory, build_samples
 from custom_components.predictive_heating.core.linalg import nnls_normal, solve
-from custom_components.predictive_heating.core.models import LumpedRC, PerUnitRC
+from custom_components.predictive_heating.core.models import LumpedRC, PerUnitRC, Window
 from custom_components.predictive_heating.core.schedule import next_deadline
 from custom_components.predictive_heating.core.windows import Sample, WindowBuilder
 from custom_components.predictive_heating.core.zone import zone_temperature
+
+from .helpers import approx
 
 SOFIA = ZoneInfo("Europe/Sofia")
 T0 = datetime(2026, 12, 14, 0, 0, tzinfo=SOFIA)
@@ -24,11 +28,11 @@ T0 = datetime(2026, 12, 14, 0, 0, tzinfo=SOFIA)
 
 # --- linalg -----------------------------------------------------------------
 def test_solve_and_nnls():
-    assert solve([[2.0, 0.0], [0.0, 4.0]], [2.0, 8.0]) == pytest.approx([1.0, 2.0])
+    assert solve([[2.0, 0.0], [0.0, 4.0]], [2.0, 8.0]) == approx([1.0, 2.0])
     # unconstrained optimum is negative in x1 -> must be clipped to zero
     x = nnls_normal([[1.0, 0.9], [0.9, 1.0]], [1.0, -0.5])
     assert all(v >= 0 for v in x)
-    assert x[1] == pytest.approx(0.0)
+    assert x[1] == approx(0.0)
 
 
 # --- zone -------------------------------------------------------------------
@@ -60,30 +64,23 @@ def test_next_deadline_weekdays_and_dst():
     assert d == datetime(2026, 12, 21, 7, 10, tzinfo=SOFIA)  # Monday
     # inside the grace period the finished deadline is still returned
     now = datetime(2026, 12, 21, 7, 20, tzinfo=SOFIA)
-    assert next_deadline(now, time(7, 10), set(), SOFIA, grace_min=30) == datetime(
-        2026, 12, 21, 7, 10, tzinfo=SOFIA
-    )
-    assert next_deadline(now, time(7, 10), set(), SOFIA).day == 22
+    assert next_deadline(now, time(7, 10), set(), SOFIA, grace_min=30) == datetime(2026, 12, 21, 7, 10, tzinfo=SOFIA)
+    following = next_deadline(now, time(7, 10), set(), SOFIA)
+    assert following is not None and following.day == 22
     # spring-forward night: 07:10 wall time stays 07:10
     sat = datetime(2027, 3, 27, 22, 0, tzinfo=SOFIA)
     d = next_deadline(sat, time(7, 10), set(), SOFIA)
+    assert d is not None
     assert (d.hour, d.minute, d.day) == (7, 10, 28)
     assert d.utcoffset() == timedelta(hours=3)
 
 
 # --- windows --------------------------------------------------------------------
-def _samples(minutes, temp_fn, heating_fn, out=0.0, step=5):
-    return [
-        Sample(T0 + timedelta(minutes=m), temp_fn(m), out, heating_fn(m))
-        for m in range(0, minutes + 1, step)
-    ]
-
-
 def test_windows_split_on_pattern_change_and_drop_short():
     b = WindowBuilder()
-    got = []
+    got: list[Window] = []
     for m in range(0, 61, 5):
-        h = (1.0, 0.0) if m < 30 else (0.0, 0.0)
+        h: tuple[float, ...] = (1.0, 0.0) if m < 30 else (0.0, 0.0)
         got += b.add(Sample(T0 + timedelta(minutes=m), 20 + m * 0.05, 0.0, h))
     assert len(got) == 1 and got[0].heating == (1.0, 0.0)
     assert got[0].dt_min == 30
@@ -105,12 +102,12 @@ TRUE_Q = (0.08, 0.05)  # living, dining (deg C/min)
 TRUE_K = 0.006
 
 
-def _simulate(days=10, seed=1, noise=0.05):
+def _simulate(days: int = 10, seed: int = 1, noise: float = 0.05) -> list[Sample]:
     """Synthetic house: random unit patterns, daily outdoor swing, quantised sensors."""
     rnd = random.Random(seed)
     t = 19.0
-    heating = (0.0, 0.0)
-    out = []
+    heating: tuple[float, ...] = (0.0, 0.0)
+    out: list[Sample] = []
     for step in range(days * 24 * 12):  # 5 minute steps
         ts = T0 + timedelta(minutes=5 * step)
         if step % 18 == 0:
@@ -133,9 +130,9 @@ def test_per_unit_model_recovers_true_parameters():
     learned = engine.ingest_many(_simulate())
     assert learned > 100
     p = engine.models["per_unit_rc"].params()
-    assert p["heating_per_unit"][0] == pytest.approx(TRUE_Q[0], abs=0.025)
-    assert p["heating_per_unit"][1] == pytest.approx(TRUE_Q[1], abs=0.025)
-    assert p["heat_loss"] == pytest.approx(TRUE_K, abs=0.003)
+    assert p["heating_per_unit"][0] == approx(TRUE_Q[0], abs=0.025)
+    assert p["heating_per_unit"][1] == approx(TRUE_Q[1], abs=0.025)
+    assert p["heat_loss"] == approx(TRUE_K, abs=0.003)
 
 
 def test_comparison_prefers_better_models_and_auto_selects():
@@ -163,15 +160,15 @@ def test_unit_models_mix_and_unit_override_wins():
     # same model everywhere reproduces the plain model
     same = engine.mixed(["per_unit_rc", "per_unit_rc"], [0, 1])
     for h in [(1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.0, 0.0)]:
-        assert same.rate(20.0, 5.0, h) == pytest.approx(base.rate(20.0, 5.0, h))
+        assert same.rate(20.0, 5.0, h) == approx(base.rate(20.0, 5.0, h))
     # the unit override changes only that unit's contribution
     mixed = engine.mixed([None, "constant_rate"], [0, 1])
     solo_dining = mixed.rate(20.0, 5.0, (0.0, 1.0)) - mixed.rate(20.0, 5.0, (0.0, 0.0))
     const = engine.models["constant_rate"]
     expected = (const.rate(20.0, 5.0, (1.0, 1.0)) - const.rate(20.0, 5.0, (0.0, 0.0))) / 2
-    assert solo_dining == pytest.approx(expected)
+    assert solo_dining == approx(expected)
     solo_living = mixed.rate(20.0, 5.0, (1.0, 0.0)) - mixed.rate(20.0, 5.0, (0.0, 0.0))
-    assert solo_living == pytest.approx(base.rate(20.0, 5.0, (1.0, 0.0)) - base.rate(20.0, 5.0, (0.0, 0.0)))
+    assert solo_living == approx(base.rate(20.0, 5.0, (1.0, 0.0)) - base.rate(20.0, 5.0, (0.0, 0.0)))
     # "default"/"auto"/unknown resolve to real models
     assert engine.resolve("default") == "per_unit_rc"
     assert engine.resolve(None) == "per_unit_rc"
@@ -195,49 +192,46 @@ def test_persistence_roundtrip_and_layout_change():
     engine.ingest_many(_simulate(days=4))
     restored = Engine.from_dict(engine.to_dict(), 2)
     a, b = engine.models["per_unit_rc"], restored.models["per_unit_rc"]
-    assert b.params()["heat_loss"] == pytest.approx(a.params()["heat_loss"])
+    assert b.params()["heat_loss"] == approx(a.params()["heat_loss"])
     assert restored.windows_seen == engine.windows_seen
     assert restored.errors["lumped_rc"].count == engine.errors["lumped_rc"].count
     # unit layout changed -> start fresh instead of mixing incompatible state
     assert Engine.from_dict(engine.to_dict(), 3).windows_seen == 0
     # garbage never raises
     assert Engine.from_dict({"n_units": 2, "models": {"per_unit_rc": {"state": {"a": "x"}}}}, 2)
-    assert Engine.from_dict("junk", 2).windows_seen == 0
+    assert Engine.from_dict("junk", 2).windows_seen == 0  # pyright: ignore[reportArgumentType]
 
 
 def test_model_state_survives_corruption():
     m = PerUnitRC(2)
     m.load_dict({"n_units": 2, "n_obs": 3, "state": {"a": [[1]], "b": [1]}})
-    assert m.params()["heat_loss"] == pytest.approx(0.007)  # still the prior
+    assert m.params()["heat_loss"] == approx(0.007)  # still the prior
 
 
 # --- predictor -----------------------------------------------------------------------
 class Fixed(LumpedRC):
     """Deterministic model: heats 0.1 C/min, loses 0.002 per degree and minute."""
 
-    def __init__(self, n):
+    def __init__(self, n: int) -> None:
         super().__init__(n)
         self.theta = [0.1, 0.002]
 
-    def observe(self, window):
+    def observe(self, window: Window) -> None:
         pass
 
 
 def test_plan_start_time_is_latest_feasible():
     m = Fixed(2)
-    plan = P.plan(m, 2, [0, 1], t_zone=20.0, t_out=0.0, target=23.0,
-                  minutes_to_deadline=180, margin_min=10)
+    plan = P.plan(m, 2, [0, 1], t_zone=20.0, t_out=0.0, target=23.0, minutes_to_deadline=180, margin_min=10)
     assert plan.status == P.STATUS_WAITING
     c = plan.chosen
-    # starting at the proposed time must reach the goal, one minute later must not
-    ok, _ = P._simulate_start(m, 20.0, 0.0, (1.0, 0.0) if c.units == (0,) else (0.0, 1.0)
-                              if c.units == (1,) else (1.0, 1.0), (0.0, 0.0),
-                              int(plan.start_in_min), 170, 22.8)
-    late, _ = P._simulate_start(m, 20.0, 0.0, (1.0, 0.0), (0.0, 0.0),
-                                int(plan.start_in_min) + 1, 170, 22.8)
+    assert c is not None and plan.start_in_min is not None
+    # starting at the proposed time must reach the goal
+    pattern = tuple(1.0 if u in c.units else 0.0 for u in range(2))
+    ok, _ = P._simulate_start(m, 20.0, 0.0, pattern, (0.0, 0.0), int(plan.start_in_min), 170, 22.8)
     assert ok
-    assert plan.predicted_at_deadline >= 22.8
-    assert plan.heating_minutes < 170
+    assert plan.predicted_at_deadline is not None and plan.predicted_at_deadline >= 22.8
+    assert plan.heating_minutes is not None and plan.heating_minutes < 170
 
 
 def test_plan_no_heating_needed_when_warm():
@@ -248,27 +242,28 @@ def test_plan_no_heating_needed_when_warm():
 def test_plan_at_risk_starts_now_with_everything():
     plan = P.plan(Fixed(2), 2, [0, 1], 10.0, 0.0, 23.0, 30, 10)
     assert plan.status in (P.STATUS_AT_RISK, P.STATUS_UNREACHABLE)
+    assert plan.chosen is not None
     assert plan.at_risk and plan.start_in_min == 0 and plan.chosen.units == (0, 1)
 
 
 def test_plan_no_units_and_single_unit_fallback():
     assert P.plan(Fixed(2), 2, [], 20, 0, 23, 120, 10).status == P.STATUS_NO_UNITS
     plan = P.plan(Fixed(2), 2, [1], 20.0, 0.0, 23.0, 240, 10)
-    assert plan.chosen.units == (1,)
+    assert plan.chosen is not None and plan.chosen.units == (1,)
 
 
 def test_plan_prefers_cheaper_combination():
     # plenty of time: one unit is enough and cheaper than two
     plan = P.plan(Fixed(2), 2, [0, 1], 22.0, 0.0, 23.0, 300, 10)
-    assert len(plan.chosen.units) == 1
+    assert plan.chosen is not None and len(plan.chosen.units) == 1
 
 
 # --- history bootstrap -------------------------------------------------------------------
 def test_build_samples_carries_values_forward_and_marks_outages():
     rows = [ClimateRow(T0, "heat", 27.0)]
-    temps = [(T0 + timedelta(minutes=m), 20.0 + m * 0.05) for m in range(0, 120, 10)]
+    temps: Series = [(T0 + timedelta(minutes=m), 20.0 + m * 0.05) for m in range(0, 120, 10)]
     unit = UnitHistory(rows, temps)
-    out = [(T0, 3.0)]  # a flat outdoor sensor: one row, valid until it changes
+    out: Series = [(T0, 3.0)]  # a flat outdoor sensor: one row, valid until it changes
     s = build_samples(T0, T0 + timedelta(minutes=100), 5, [temps], out, [unit])
     assert all(x.heating == (1.0,) for x in s)
     assert all(x.valid and x.t_out == 3.0 for x in s)
@@ -278,7 +273,7 @@ def test_build_samples_carries_values_forward_and_marks_outages():
     assert short[0].valid and not short[-1].valid
 
     # an unavailable period (None row) invalidates exactly that period
-    out2 = [(T0, 3.0), (T0 + timedelta(minutes=40), None), (T0 + timedelta(minutes=60), 3.0)]
+    out2: Series = [(T0, 3.0), (T0 + timedelta(minutes=40), None), (T0 + timedelta(minutes=60), 3.0)]
     s2 = build_samples(T0, T0 + timedelta(minutes=100), 5, [temps], out2, [unit])
     flags = [x.valid for x in s2]
     assert flags[:8] == [True] * 8 and flags[8:12] == [False] * 4 and flags[12:] == [True] * 9
@@ -291,28 +286,28 @@ def test_build_samples_carries_values_forward_and_marks_outages():
 
 # --- closed loop: learn, then hit the deadline ----------------------------------------
 def test_closed_loop_reaches_target_on_time_without_heating_too_early():
-
     rnd = random.Random(7)
     engine = Engine(2)
     engine.ingest_many(_simulate(days=7, seed=3))
     assert engine.active.ready
 
-    results = []
+    results: list[tuple[float, int | None, tuple[int, ...]]] = []
     for day in range(5):
         t_out = 4.0 + 1.5 * day  # warm enough that 23 C is physically reachable
         t = 19.5 + rnd.uniform(-0.5, 0.5)  # overnight temperature varies
         deadline_min = 6 * 60  # simulate from 01:10 to 07:10
-        started_at = None
-        units = None
+        started_at: int | None = None
+        units: tuple[int, ...] = ()
         for minute in range(deadline_min):
             left = deadline_min - minute
             if started_at is None:
                 p = engine.plan([0, 1], t, t_out, 23.0, left, 10.0)
-                if p.status in (P.STATUS_START_NOW, P.STATUS_AT_RISK, P.STATUS_UNREACHABLE) or (
-                    p.status == P.STATUS_WAITING and p.start_in_min <= 1
+                if p.chosen is not None and (
+                    p.status in (P.STATUS_START_NOW, P.STATUS_AT_RISK, P.STATUS_UNREACHABLE)
+                    or (p.status == P.STATUS_WAITING and p.start_in_min is not None and p.start_in_min <= 1)
                 ):
                     started_at, units = minute, p.chosen.units
-            heating = (
+            heating: tuple[float, ...] = (
                 tuple(1.0 if i in units else 0.0 for i in range(2)) if started_at is not None else (0.0, 0.0)
             )
             t += TRUE_Q[0] * heating[0] + TRUE_Q[1] * heating[1] - TRUE_K * (t - t_out)
@@ -326,26 +321,26 @@ def test_closed_loop_reaches_target_on_time_without_heating_too_early():
 
 
 # --- extension point: a new model needs only rate/observe/params/state -------------------
-def test_custom_model_is_compared_and_selectable(monkeypatch):
+def test_custom_model_is_compared_and_selectable(monkeypatch: pytest.MonkeyPatch) -> None:
     from custom_components.predictive_heating.core import models as M
 
     class AlwaysTwenty(M.ThermalModel):
         key = "always_twenty"
         label = "Always 20"
 
-        def rate(self, t_in, t_out, heating):
+        def rate(self, t_in: float, t_out: float, heating: tuple[float, ...]) -> float:
             return 0.01 * (20.0 - t_in)
 
-        def observe(self, window):
+        def observe(self, window: Window) -> None:
             self.n_obs += 1
 
-        def params(self):
+        def params(self) -> dict[str, Any]:
             return {}
 
-        def _state(self):
+        def _state(self) -> dict[str, Any]:
             return {}
 
-        def _load(self, state):
+        def _load(self, state: dict[str, Any]) -> None:
             pass
 
     monkeypatch.setitem(M.MODEL_REGISTRY, AlwaysTwenty.key, AlwaysTwenty)
@@ -375,10 +370,12 @@ def test_floor_postpones_the_start_and_shortens_the_run():
     free = P.plan(m, 2, [0], 24.0, 0.0, 23.0, 540, 10)
     setback = P.plan(m, 2, [0], 24.0, 0.0, 23.0, 540, 10, floor=17.8)
     assert setback.status in (P.STATUS_WAITING, P.STATUS_START_NOW)
+    assert setback.start_in_min is not None and free.start_in_min is not None
     assert setback.start_in_min > free.start_in_min  # later: the room only falls to ~18
     # a room colder than the setpoint is already being heated by the AC: it does not fall further
     cold = P.plan(m, 2, [0], 15.0, 0.0, 23.0, 540, 10, floor=17.8)
     nofloor = P.plan(m, 2, [0], 15.0, 0.0, 23.0, 540, 10)
+    assert cold.start_in_min is not None and nofloor.start_in_min is not None
     assert cold.start_in_min >= nofloor.start_in_min
 
 

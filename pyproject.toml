@@ -35,7 +35,7 @@ known-first-party = ["homeassistant", "custom_components"]
 [tool.pyright]
 # the whole component is checked in strict mode against the Home Assistant release that
 # uv.lock pins; venv makes the editor (Pylance) resolve the same packages
-include = ["custom_components"]
+include = ["custom_components", "tests"]
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.14"
