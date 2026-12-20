@@ -7,6 +7,7 @@ from homeassistant.exceptions import TemplateError
 from homeassistant.helpers.template import Template
 
 UNKNOWN_TEXT = ("unavailable", "unknown", "none", "")
+TRUE_TEXT = ("true", "on", "yes", "1")
 
 
 def is_template(value: object) -> bool:

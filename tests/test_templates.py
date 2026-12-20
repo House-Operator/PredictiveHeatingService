@@ -149,3 +149,58 @@ async def test_config_flow_accepts_templates_and_rejects_bad_ones(hass: HomeAssi
     )
     assert done["type"] == "create_entry"
     assert done["data"]["outdoor_sensor"] == TEMPLATE  # stored trimmed
+
+
+# --- indoor sensors and the inhibit source ---------------------------------------------------
+async def test_indoor_sensor_can_be_a_template(hass, freezer) -> None:
+    from .test_integration import S_LIVING
+
+    set_house(hass, zone=15.0)
+    hass.states.async_set("sensor.probe", "unknown", {"reading": 19.5})
+    template = "{{ state_attr('sensor.probe', 'reading') }}"
+    entry = await setup(hass, freezer, {"indoor_sensors": [S_LIVING, template]})
+    c = entry.runtime_data
+    assert c.data.zone_temp == pytest.approx((15.0 + 19.5) / 2)  # mean of the sensor and the template
+
+    hass.states.async_remove("sensor.probe")  # the template now renders nothing
+    await tick(hass, freezer, 2)
+    assert c.data.zone_temp == pytest.approx(15.0)  # skipped like an unavailable sensor
+    assert any(p.startswith("indoor_unavailable:") for p in c.data.problems)
+
+
+async def test_inhibit_template(hass, freezer) -> None:
+    set_house(hass, zone=15.0)
+    hass.states.async_set("input_boolean.away", "off")
+    template = "{{ is_state('input_boolean.away', 'on') }}"
+    entry = await setup(hass, freezer, {"inhibit_entity": template})
+    c = entry.runtime_data
+    assert not c.data.inhibited
+    hass.states.async_set("input_boolean.away", "on")
+    await c.async_refresh()
+    assert c.data.inhibited
+
+
+async def test_inhibit_template_with_no_answer_is_ignored_but_reported(hass, freezer) -> None:
+    set_house(hass, zone=15.0)
+    entry = await setup(hass, freezer, {"inhibit_entity": "{{ states('input_boolean.missing') | replace('unknown', '') }}"})
+    c = entry.runtime_data
+    assert not c.data.inhibited and "inhibit_unavailable:template" in c.data.problems
+
+
+async def test_config_flow_validates_indoor_and_inhibit(hass: HomeAssistant) -> None:
+    from custom_components.predictive_heating.const import DOMAIN
+
+    from .test_integration import CONFIG, S_LIVING
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    bad = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {**CONFIG, "indoor_sensors": [S_LIVING, "{{ oops "], "inhibit_entity": "not an entity"},
+    )
+    assert bad["errors"] == {"indoor_sensors": "invalid_template", "inhibit_entity": "invalid_source"}
+    done = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {**CONFIG, "indoor_sensors": [S_LIVING, " {{ 21 }} "], "inhibit_entity": "{{ false }}"},
+    )
+    assert done["type"] == "create_entry"
+    assert done["data"]["indoor_sensors"] == [S_LIVING, "{{ 21 }}"]

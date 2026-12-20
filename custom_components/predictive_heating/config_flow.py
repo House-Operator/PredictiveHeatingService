@@ -53,8 +53,8 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
             ),
             vol.Required(
                 CONF_INDOOR_SENSORS, default=defaults.get(CONF_INDOOR_SENSORS, [])
-            ): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="sensor", device_class="temperature", multiple=True)
+            ): selector.TextSelector(  # one line per sensor: an entity id or a template
+                selector.TextSelectorConfig(multiple=True)
             ),
             opt(CONF_OUTDOOR_SENSOR): selector.TextSelector(),  # entity id, weather entity or template
             vol.Required(
@@ -82,9 +82,7 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
                 CONF_SEASON_ATTRIBUTE,
                 default=defaults.get(CONF_SEASON_ATTRIBUTE, DEFAULT_SEASON_ATTRIBUTE),
             ): selector.TextSelector(),
-            opt(CONF_INHIBIT_ENTITY): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=["binary_sensor", "input_boolean", "switch"])
-            ),
+            opt(CONF_INHIBIT_ENTITY): selector.TextSelector(),  # entity id or template
             vol.Required(
                 CONF_AFTER_REACHED, default=defaults.get(CONF_AFTER_REACHED, AFTER_HOLD_TARGET)
             ): selector.SelectSelector(
@@ -131,7 +129,14 @@ def _validate(
     if not user_input.get(CONF_INDOOR_SENSORS):
         errors[CONF_INDOOR_SENSORS] = "no_sensors"
     if hass is not None:
-        for key in (CONF_OUTDOOR_SENSOR, CONF_SEASON_ENTITY):
+        sensors = [str(v).strip() for v in user_input.get(CONF_INDOOR_SENSORS, []) if str(v).strip()]
+        user_input[CONF_INDOOR_SENSORS] = sensors
+        if not sensors:
+            errors[CONF_INDOOR_SENSORS] = "no_sensors"
+        for sensor in sensors:
+            if error := validate_source(hass, sensor):
+                errors[CONF_INDOOR_SENSORS] = error
+        for key in (CONF_OUTDOOR_SENSOR, CONF_SEASON_ENTITY, CONF_INHIBIT_ENTITY):
             if isinstance(user_input.get(key), str):
                 user_input[key] = user_input[key].strip()
             if error := validate_source(hass, user_input.get(key)):
