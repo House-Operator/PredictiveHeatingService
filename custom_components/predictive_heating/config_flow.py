@@ -5,11 +5,15 @@ entity, so it can be used in dashboards and automations; the flow only holds
 what the integration is connected to.
 """
 
+# Home Assistant's selector classes are generic without type arguments, which strict mode
+# reports as partially unknown; the schemas are covered by the config flow tests.
+# pyright: reportUnknownMemberType=false
+
 from __future__ import annotations
 
 from typing import Any
 
-import voluptuous as vol
+import probatio as vol
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
@@ -134,8 +138,9 @@ def _validate(
         errors[CONF_INDOOR_SENSORS] = "no_sensors"
     if hass is not None:
         for key in (CONF_INDOOR_SENSORS, CONF_OUTDOOR_SENSOR):  # lists of entities or templates
-            value = user_input.get(key) or []
-            lines = [str(v).strip() for v in ([value] if isinstance(value, str) else value) if str(v).strip()]
+            value: Any = user_input.get(key) or []
+            raw: list[Any] = [value] if isinstance(value, str) else list(value)
+            lines = [str(v).strip() for v in raw if str(v).strip()]
             user_input[key] = lines
             if key == CONF_INDOOR_SENSORS and not lines:
                 errors[key] = "no_sensors"

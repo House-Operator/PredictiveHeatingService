@@ -13,9 +13,8 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfTemperature, UnitOfTime
+from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
@@ -160,8 +159,6 @@ class PHSensor(PredictiveHeatingEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         data = self.coordinator.data
-        if data is None:
-            return None
         return self.entity_description.value_fn(self.coordinator, data)
 
     @property
@@ -169,8 +166,6 @@ class PHSensor(PredictiveHeatingEntity, SensorEntity):
         c = self.coordinator
         data = c.data
         key = self.entity_description.key
-        if data is None:
-            return None
         tz = dt_util.get_default_time_zone()
         if key == "summary":
             return {"full_text": data.summary, "units": [u.as_dict(tz) for u in data.units]}

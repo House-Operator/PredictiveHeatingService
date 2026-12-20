@@ -12,13 +12,13 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from functools import partial
-from typing import Any
+from typing import Any, cast
 
-from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.recorder import get_instance
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -191,15 +191,15 @@ class HeatingData:
     outdoor_temp: float | None = None
     outdoor_source: str = "none"  # sensor | remembered | assumed | none
     heating: tuple[float, ...] = ()
-    available: list[int] = field(default_factory=list)
-    units: list[UnitInfo] = field(default_factory=list)
+    available: list[int] = field(default_factory=list[int])
+    units: list[UnitInfo] = field(default_factory=list[UnitInfo])
     deadline: datetime | None = None
     minutes_to_deadline: float | None = None
     plan: Plan | None = None
     recommended_start: datetime | None = None
     status: str = S_NO_DATA
     summary: str = ""
-    problems: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list[str])
     one_off: bool = False  # the deadline is a one-off (return) deadline
     setback: bool = False
     winter: bool = True
@@ -239,7 +239,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self.zone_name: str = conf.get(CONF_NAME) or entry.title or "Zone"
         self.climates: list[str] = list(conf.get(CONF_CLIMATES, []))
         self.indoor_sensors: list[str] = list(conf.get(CONF_INDOOR_SENSORS, []))
-        outdoor = conf.get(CONF_OUTDOOR_SENSOR) or []
+        outdoor: Any = conf.get(CONF_OUTDOOR_SENSOR) or []
         # a zone saved before 0.7.2 holds one text, later ones a list
         self.outdoor_sensors: list[str] = [outdoor] if isinstance(outdoor, str) else list(outdoor)
         self.zone_method: str = conf.get(CONF_ZONE_METHOD, "mean")
@@ -276,14 +276,16 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
     async def async_setup(self) -> None:
         stored = await self._store.async_load()
         if isinstance(stored, dict):
-            saved = stored.get("settings") or {}
+            saved: dict[str, Any] = stored.get("settings") or {}
             for key, default in DEFAULT_SETTINGS.items():
                 value = saved.get(key, default)
                 self.settings[key] = value if type(value) is type(default) else default
-            for entity, mode in (saved.get(SETTING_UNIT_MODES) or {}).items():
+            saved_modes: dict[str, Any] = saved.get(SETTING_UNIT_MODES) or {}
+            for entity, mode in saved_modes.items():
                 if entity in self.climates and mode in UNIT_MODES:
                     self.unit_modes[entity] = mode
-            for entity, model in (saved.get(SETTING_UNIT_MODELS) or {}).items():
+            saved_models: dict[str, Any] = saved.get(SETTING_UNIT_MODELS) or {}
+            for entity, model in saved_models.items():
                 if entity in self.climates and isinstance(model, str):
                     self.unit_models[entity] = model
             self.engine = Engine.from_dict(
@@ -296,14 +298,16 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             once = dt_util.parse_datetime(str(stored.get("deadline_once") or ""))
             self.deadline_once = once if once and once.tzinfo else None
             self.history_imported = bool(stored.get("history_imported"))
-            remembered = stored.get("last_outdoor")
-            if isinstance(remembered, list) and len(remembered) == 2:
-                ts, value = dt_util.parse_datetime(str(remembered[0])), _num(remembered[1])
+            remembered: Any = stored.get("last_outdoor")
+            if isinstance(remembered, list) and len(cast("list[Any]", remembered)) == 2:
+                pair = cast("list[Any]", remembered)
+                ts, value = dt_util.parse_datetime(str(pair[0])), _num(pair[1])
                 if ts and value is not None:
                     self._last_outdoor = (ts, value)
-            for item in stored.get("decisions") or []:
+            saved_decisions: list[Any] = stored.get("decisions") or []
+            for item in saved_decisions:
                 if isinstance(item, dict):
-                    self.decisions.append(item)
+                    self.decisions.append(cast("dict[str, Any]", item))
         if self.run is not None:
             self.run["applied"] = False  # re-check the units once after a restart
             self.log("resume", f"restart: active run for {self.run.get('deadline')}")
@@ -584,7 +588,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
 
     def _floor(self, data: HeatingData) -> float | None:
         """The room temperature the units' own thermostats are holding right now."""
-        setpoints = []
+        setpoints: list[float] = []
         for index in data.available:
             state = self._unit_state(self.climates[index])
             value = _num(state.attributes.get("temperature")) if state else None
@@ -610,7 +614,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         try:
             at = time.fromisoformat(str(self.settings[SETTING_DEADLINE]))
         except ValueError:
-            at = time.fromisoformat(DEFAULT_SETTINGS[SETTING_DEADLINE])
+            at = time.fromisoformat(str(DEFAULT_SETTINGS[SETTING_DEADLINE]))
         return next_deadline(local, at, self.weekdays, tz, grace), False
 
     def _plan(self, data: HeatingData, local: datetime, outdoor: float) -> None:
@@ -654,10 +658,10 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
 
     def _build_units(self, data: HeatingData, local: datetime) -> None:
         plan = data.plan
-        chosen = set(plan.chosen.units) if plan and plan.chosen else set()
+        chosen: set[int] = set(plan.chosen.units) if plan and plan.chosen else set()
         needed = bool(plan) and plan.status != STATUS_NO_HEATING_NEEDED
         participating = set(self._participating(data))
-        run_units = set(self.run["units"]) if self.run else set()
+        run_units: set[int] = set(self.run["units"]) if self.run else set()
         solo = {c.units[0]: c for c in (plan.candidates if plan else []) if len(c.units) == 1}
         for index, entity in enumerate(self.climates):
             state = self._unit_state(entity)
@@ -834,8 +838,9 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             return
         if not manual:
             # a unit set back to observe/disabled stops being managed immediately
+            kept: list[int] = run["units"]
             run["units"] = [
-                i for i in run["units"] if self.unit_mode(self.climates[i]) == UNIT_CONTROL
+                i for i in kept if self.unit_mode(self.climates[i]) == UNIT_CONTROL
             ]
             if not run["units"]:
                 await self._finish("aborted", data, local, restore=False)
@@ -858,14 +863,15 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
     def _units_ok(self, run: dict[str, Any]) -> bool:
         """True when every managed unit already has the warm-up setpoint and fan."""
         setpoint = float(self.settings[SETTING_SETPOINT])
-        for index in run["units"]:
+        run_indexes: list[int] = run["units"]
+        for index in run_indexes:
             state = self._unit_state(self.climates[index])
             if state is None or state.state not in HEAT_MODES:
                 continue  # nothing can be done for it: never power a unit on
             current = _num(state.attributes.get("temperature"))
             if current is None or abs(current - setpoint) > 0.01:
                 return False
-            fans = state.attributes.get("fan_modes") or []
+            fans: list[str] = state.attributes.get("fan_modes") or []
             if FAN_WHILE_HEATING in fans and state.attributes.get("fan_mode") != FAN_WHILE_HEATING:
                 return False
         return True
@@ -890,7 +896,8 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         in a mode other than heating, is left exactly as it is.
         """
         setpoint = float(self.settings[SETTING_SETPOINT])
-        for index in run["units"]:
+        run_indexes: list[int] = run["units"]
+        for index in run_indexes:
             entity = self.climates[index]
             state = self._unit_state(entity)
             if state is None:
@@ -902,19 +909,20 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             current = _num(state.attributes.get("temperature"))
             if current is None or abs(current - setpoint) > 0.01:
                 await self._call("set_temperature", entity, temperature=setpoint)
-            fan_modes = state.attributes.get("fan_modes") or []
+            fan_modes: list[str] = state.attributes.get("fan_modes") or []
             if FAN_WHILE_HEATING in fan_modes and state.attributes.get("fan_mode") != FAN_WHILE_HEATING:
                 await self._call("set_fan_mode", entity, fan_mode=FAN_WHILE_HEATING)
 
     async def _settle(self, run: dict[str, Any], hold_target: bool) -> None:
         """When the target is reached: quiet fan, and optionally hold the target."""
         target = float(self.settings[SETTING_TARGET])
-        for index in run["units"]:
+        run_indexes: list[int] = run["units"]
+        for index in run_indexes:
             entity = self.climates[index]
             state = self._unit_state(entity)
             if state is None or state.state not in HEAT_MODES:
                 continue  # off / other mode: left alone
-            fan_modes = state.attributes.get("fan_modes") or []
+            fan_modes: list[str] = state.attributes.get("fan_modes") or []
             if (
                 state.attributes.get("fan_mode") == FAN_WHILE_HEATING
                 and FAN_WHEN_REACHED in fan_modes
@@ -934,7 +942,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             hold = result == "reached" and self.after_reached == AFTER_HOLD_TARGET
             await self._settle(run, hold_target=hold)
         started = dt_util.parse_datetime(run["started"]) or local
-        outcome = {
+        outcome: dict[str, Any] = {
             "deadline": run["deadline"],
             "result": result,
             "reason": run.get("reason"),
@@ -1032,7 +1040,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             current = _num(state.attributes.get("temperature"))
             if current is None or abs(current - wanted) > 0.01:
                 await self._call("set_temperature", entity, temperature=wanted)
-            fan_modes = state.attributes.get("fan_modes") or []
+            fan_modes: list[str] = state.attributes.get("fan_modes") or []
             if FAN_SETBACK in fan_modes and state.attributes.get("fan_mode") != FAN_SETBACK:
                 await self._call("set_fan_mode", entity, fan_mode=FAN_SETBACK)
         self.log("setback", f"on at {temp:.0f} °C")
@@ -1146,10 +1154,12 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
                 out.append((state.last_updated, None if bad else _num(value)))
             return out
 
-        def merged_series(parts: list[list[tuple[datetime, float | None]]]):
+        def merged_series(
+            parts: list[list[tuple[datetime, float | None]]],
+        ) -> list[tuple[datetime, float | None]]:
             """Several outdoor sources become one series, combined as live (``first`` keeps the order)."""
             if len([p for p in parts if p]) < 2:
-                return next((p for p in parts if p), [])
+                return next((p for p in parts if p), cast("list[tuple[datetime, float | None]]", []))
             times = sorted({t for part in parts for t, _ in part})
             latest: list[float | None] = [None] * len(parts)
             index = [0] * len(parts)
