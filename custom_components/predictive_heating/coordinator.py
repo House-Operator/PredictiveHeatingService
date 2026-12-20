@@ -999,10 +999,16 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         local = dt_util.now()
         data = self.data
         units = self._control_units(data)
+        if self.setback_active:
+            # somebody is home: the house is not empty any more, whether or not an AC is on
+            self.setback_active = False
+            self.log("setback", "ended by heat now")
+            self._schedule_save()
         if self.run is not None or not units:
             self.log("heat_now", "nothing to do: no unit in control mode that is on")
+            if not units:
+                await self.async_refresh()
             return
-        self.setback_active = False
         self.run = {
             "deadline": (local + timedelta(minutes=RUN_TIMEOUT_MIN)).isoformat(),
             "started": local.isoformat(timespec="seconds"),

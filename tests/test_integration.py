@@ -816,6 +816,23 @@ async def test_set_schedule_days_service_and_options_validation(hass, freezer) -
     assert ok["type"] == "create_entry" and ok["data"]["weekdays"] == ["mon", "fri"]
 
 
+async def test_heat_now_ends_the_setback_even_when_no_unit_is_on(hass, freezer) -> None:
+    set_house(hass, zone=15.0)
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    await control_all(c)
+    await c.async_setback()
+    assert c.setback_active
+    for unit in c.climates:  # every AC is switched off during the day
+        set_climate(hass, unit, "off", 18, 20.0)
+    await c.async_refresh()
+    await c.async_heat_now()  # somebody comes home: nothing to heat, but the setback must end
+    assert c.run is None and not c.setback_active
+    assert c.data.status != "setback"
+
+
 async def test_the_thermostat_floor_removes_phantom_morning_runs(hass, freezer) -> None:
     # the living AC holds 27 C and the room is 24 C: no heating is needed, whatever the weather does
     set_climate(hass, LIVING, "heat", 27, 26.8, fan="quiet")
