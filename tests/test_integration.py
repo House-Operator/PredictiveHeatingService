@@ -757,9 +757,9 @@ async def test_one_off_deadline_without_heating_still_ends_at_the_target(hass, f
     assert c.deadline_once is None
 
 
-async def test_schedule_switch_off_stops_weekday_runs_only(hass, freezer) -> None:
+async def test_schedule_switch_off_keeps_measuring_but_applies_nothing(hass, freezer) -> None:
     set_house(hass, zone=15.0)
-    async_mock_service(hass, "climate", "set_temperature")
+    temp = async_mock_service(hass, "climate", "set_temperature")
     async_mock_service(hass, "climate", "set_fan_mode")
     entry = await setup(hass, freezer)
     c = entry.runtime_data
@@ -767,9 +767,28 @@ async def test_schedule_switch_off_stops_weekday_runs_only(hass, freezer) -> Non
         "switch", "turn_off", {"entity_id": entity_id(hass, "switch", "schedule")}, blocking=True
     )
     await control_all(c)
-    assert c.run is None and c.data.status == "no_deadline"
-    # a one-off deadline still works
+    # the recommendation still uses the deadline time and the zone target; the sensors stay available
+    assert c.data.deadline is not None and c.data.status != "no_deadline"
+    assert c.data.plan is not None and c.data.recommended_start is not None
+    for key in ("heating_duration", "recommended_start", "next_deadline", "predicted_temperature"):
+        state = hass.states.get(entity_id(hass, "sensor", key))
+        assert state is not None and state.state not in ("unavailable", "unknown"), key
+    assert "Schedule is off" in c.data.summary
+    # ... but nothing is applied, even at the planned start
+    freezer.move_to("2026-12-21T05:30:00+02:00")
+    await c.async_refresh()
+    await tick(hass, freezer, 40)
+    assert c.run is None and not temp
+    # a one-off (return) deadline is still applied
     await c.async_set_deadline(once=dt_util.now() + timedelta(minutes=30))
+    assert c.run is not None
+    # switching the schedule back on applies the recurring deadline again
+    await c.async_cancel_run()
+    await c.async_clear_one_off()
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": entity_id(hass, "switch", "schedule")}, blocking=True
+    )
+    await c.async_refresh()
     assert c.run is not None
 
 

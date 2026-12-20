@@ -548,14 +548,18 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         return max(setpoints) - HOLD_DROOP if setpoints else None
 
     def _pick_deadline(self, local: datetime) -> tuple[datetime | None, bool]:
-        """(deadline, is_one_off): a pending one-off deadline wins over the schedule."""
+        """(deadline, is_one_off): a pending one-off deadline wins over the schedule.
+
+        With the Schedule switch off the recurring deadline is still the reference for the
+        recommendation and the learning; it is just never acted on (see _should_start).
+        """
         once = self.deadline_once
         if once is not None:
             grace = DEADLINE_GRACE_MIN if self.run is not None else 0.0
             if local <= once + timedelta(minutes=grace):
                 return once, True
-        if not self.settings[SETTING_SCHEDULE] or not self.weekdays:
-            return None, False  # schedule off, or no day selected
+        if not self.weekdays:
+            return None, False  # no day selected
         tz = dt_util.get_default_time_zone()
         grace = DEADLINE_GRACE_MIN if self.run is not None else 0.0
         try:
@@ -669,13 +673,15 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         if not self.settings[SETTING_ENABLED]:
             return f"{name}: disabled."
         if data.status == S_NO_DEADLINE:
-            return f"{name}: no deadline (schedule off or no day selected)."
+            return f"{name}: no deadline (no day selected)."
         if data.zone_temp is None:
             return f"{name}: no usable temperature (all sensors and ACs unavailable)."
         deadline = data.deadline.strftime("%a %H:%M") if data.deadline else "?"
         base = f"{name}: {temp}, target {target:.1f} °C by {deadline}"
         if data.one_off:
             base += " (return warm-up)"
+        elif not self.settings[SETTING_SCHEDULE]:
+            base += " (Schedule is off: recommendation only, nothing is started)"
         if data.status == S_HEATING and self.run:
             names = [u.name for u in data.units if u.controlled]
             return f"{base}. Heating now with {', '.join(names) or 'no unit'}."
@@ -735,6 +741,8 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             return False
         if data.inhibited or data.zone_temp is None:
             return False
+        if not data.one_off and not self.settings[SETTING_SCHEDULE]:
+            return False  # Schedule off: everything is measured and planned, nothing is applied
         if not data.one_off and (not data.winter or self.setback_active):
             return False  # scheduled runs: winter only, never while the house is in setback
         if self.completed_deadline == data.deadline.isoformat():
