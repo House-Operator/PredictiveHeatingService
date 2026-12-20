@@ -95,6 +95,7 @@ async def tick(hass: HomeAssistant, freezer, minutes: int = 2) -> None:
 
 # --- config flow --------------------------------------------------------------
 async def test_config_flow_zones(hass: HomeAssistant) -> None:
+    CONFIG = {k: v for k, v in globals()["CONFIG"].items() if k != "weekdays"}  # chosen with switches now
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert result["type"] == "form"
 

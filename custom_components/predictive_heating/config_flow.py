@@ -27,11 +27,9 @@ from .const import (
     CONF_OUTDOOR_SENSOR,
     CONF_SEASON_ATTRIBUTE,
     CONF_SEASON_ENTITY,
-    CONF_WEEKDAYS,
     CONF_ZONE_METHOD,
     DEFAULT_HEATING_GAP,
     DEFAULT_SEASON_ATTRIBUTE,
-    DEFAULT_WEEKDAYS,
     DOMAIN,
 )
 
@@ -63,16 +61,6 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
                 selector.SelectSelectorConfig(
                     options=["mean", "median", "first"],
                     translation_key="zone_method",
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
-            vol.Required(
-                CONF_WEEKDAYS, default=defaults.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS)
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
-                    multiple=True,
-                    translation_key="weekdays",
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),

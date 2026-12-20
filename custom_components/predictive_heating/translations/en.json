@@ -10,7 +10,6 @@
           "indoor_sensors": "Temperature sensors of this zone",
           "outdoor_sensor": "Outdoor temperature sensor",
           "zone_method": "How to combine the zone sensors",
-          "weekdays": "Weekdays with a deadline",
           "season_entity": "Season entity (optional)",
           "season_attribute": "Season attribute",
           "inhibit_entity": "Inhibit entity (optional)",
@@ -44,7 +43,6 @@
           "indoor_sensors": "Temperature sensors of this zone",
           "outdoor_sensor": "Outdoor temperature sensor",
           "zone_method": "How to combine the zone sensors",
-          "weekdays": "Weekdays with a deadline",
           "season_entity": "Season entity (optional)",
           "season_attribute": "Season attribute",
           "inhibit_entity": "Inhibit entity (optional)",
@@ -74,17 +72,6 @@
         "mean": "Average",
         "median": "Median",
         "first": "First valid sensor"
-      }
-    },
-    "weekdays": {
-      "options": {
-        "mon": "Monday",
-        "tue": "Tuesday",
-        "wed": "Wednesday",
-        "thu": "Thursday",
-        "fri": "Friday",
-        "sat": "Saturday",
-        "sun": "Sunday"
       }
     },
     "after_reached": {
@@ -192,10 +179,31 @@
         "name": "Heat now"
       },
       "schedule": {
-        "name": "Weekday schedule"
+        "name": "Schedule"
       },
       "setback": {
         "name": "Setback"
+      },
+      "schedule_mon": {
+        "name": "Schedule Monday"
+      },
+      "schedule_tue": {
+        "name": "Schedule Tuesday"
+      },
+      "schedule_wed": {
+        "name": "Schedule Wednesday"
+      },
+      "schedule_thu": {
+        "name": "Schedule Thursday"
+      },
+      "schedule_fri": {
+        "name": "Schedule Friday"
+      },
+      "schedule_sat": {
+        "name": "Schedule Saturday"
+      },
+      "schedule_sun": {
+        "name": "Schedule Sunday"
       }
     },
     "select": {
@@ -295,7 +303,7 @@
     },
     "set_deadline": {
       "name": "Set deadline",
-      "description": "Change the recurring deadline time and/or set a one-off (return) deadline. A one-off deadline ends the setback and wins over the weekday schedule until it has passed.",
+      "description": "Change the recurring deadline time and/or set a one-off (return) deadline. A one-off deadline ends the setback and wins over the schedule until it has passed.",
       "fields": {
         "time": {
           "name": "Recurring time",
