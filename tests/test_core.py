@@ -358,3 +358,26 @@ def test_custom_model_is_compared_and_selectable(monkeypatch):
     assert engine.active_key == "always_twenty"
     # and it survives persistence
     assert Engine.from_dict(engine.to_dict(), 2, "always_twenty").active_key == "always_twenty"
+
+
+# --- thermostat floor: an AC that is on keeps the room from cooling below its setpoint ------
+def test_floor_prevents_phantom_heating_when_the_ac_holds_the_room_warm():
+    m = Fixed(2)
+    # outdoors 0 C, room 24 C, deadline in 9 h: free cooling would drop it far below 23
+    free = P.plan(m, 2, [0], 24.0, 0.0, 23.0, 540, 10)
+    assert free.status != P.STATUS_NO_HEATING_NEEDED
+    # the AC holds 27 C: the room never cools, nothing to do
+    held = P.plan(m, 2, [0], 24.0, 0.0, 23.0, 540, 10, floor=26.8)
+    assert held.status == P.STATUS_NO_HEATING_NEEDED
+
+
+def test_floor_postpones_the_start_and_shortens_the_run():
+    m = Fixed(2)
+    free = P.plan(m, 2, [0], 24.0, 0.0, 23.0, 540, 10)
+    setback = P.plan(m, 2, [0], 24.0, 0.0, 23.0, 540, 10, floor=17.8)
+    assert setback.status in (P.STATUS_WAITING, P.STATUS_START_NOW)
+    assert setback.start_in_min > free.start_in_min  # later: the room only falls to ~18
+    # a room colder than the setpoint is already being heated by the AC: it does not fall further
+    cold = P.plan(m, 2, [0], 15.0, 0.0, 23.0, 540, 10, floor=17.8)
+    nofloor = P.plan(m, 2, [0], 15.0, 0.0, 23.0, 540, 10)
+    assert cold.start_in_min >= nofloor.start_in_min

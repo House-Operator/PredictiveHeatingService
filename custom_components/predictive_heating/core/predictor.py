@@ -76,14 +76,24 @@ def _simulate_start(
     wait: int,
     horizon: int,
     goal: float,
+    floor: float | None = None,
 ) -> tuple[bool, float]:
     """Idle for ``wait`` minutes, heat for the rest.
+
+    ``floor`` is the highest setpoint among the units that are on: while the plan
+    waits their thermostats keep the room from cooling below it.  A room that is
+    already colder than the setpoint is being heated by those units right now, so
+    it is held at its current temperature instead (``min(floor, t0)``).
 
     Returns (temperature at the end is at or above the goal, that temperature).
     """
     t = t0
+    hold = min(floor, t0) if floor is not None else None
     for _ in range(wait):
-        t += model.rate(t, t_out, off)
+        nxt = t + model.rate(t, t_out, off)
+        if hold is not None and nxt < hold:
+            nxt = hold
+        t = nxt
     for _ in range(horizon - wait):
         t += model.rate(t, t_out, heating)
     return t >= goal, t
@@ -97,6 +107,7 @@ def evaluate_candidate(
     t_out: float,
     target: float,
     horizon_min: int,
+    floor: float | None = None,
 ) -> Candidate:
     """Latest start (as a wait from now) for one unit combination."""
     heating = heating_vector(n_units, units)
@@ -106,23 +117,23 @@ def evaluate_candidate(
 
     need = minutes_to_reach(model, t0, t_out, heating, target)
     # already warm enough now and it stays that way until the deadline
-    _, t_idle = _simulate_start(model, t0, t_out, heating, off, horizon, horizon, goal)
+    _, t_idle = _simulate_start(model, t0, t_out, heating, off, horizon, horizon, goal, floor)
     if t0 >= goal and t_idle >= goal:
         return Candidate(units, 0.0, float(horizon), True, t_idle, 0.0)
 
-    feasible_now, t_now = _simulate_start(model, t0, t_out, heating, off, 0, horizon, goal)
+    feasible_now, t_now = _simulate_start(model, t0, t_out, heating, off, 0, horizon, goal, floor)
     if not feasible_now:
         return Candidate(units, need, None, False, t_now, float("inf") if need is None else need * len(units))
 
     lo, hi = 0, horizon  # lo is feasible, hi may not be
     while lo < hi:
         mid = (lo + hi + 1) // 2
-        ok, _ = _simulate_start(model, t0, t_out, heating, off, mid, horizon, goal)
+        ok, _ = _simulate_start(model, t0, t_out, heating, off, mid, horizon, goal, floor)
         if ok:
             lo = mid
         else:
             hi = mid - 1
-    _, t_end = _simulate_start(model, t0, t_out, heating, off, lo, horizon, goal)
+    _, t_end = _simulate_start(model, t0, t_out, heating, off, lo, horizon, goal, floor)
     duration = max(horizon - lo, 0)
     return Candidate(units, float(duration), float(lo), True, t_end, duration * len(units))
 
@@ -136,6 +147,7 @@ def plan(
     target: float,
     minutes_to_deadline: float,
     margin_min: float,
+    floor: float | None = None,
 ) -> Plan:
     """Pick the cheapest unit combination that reaches the target in time.
 
@@ -156,7 +168,7 @@ def plan(
         combos = [(u,) for u in available] + [tuple(available)]
 
     candidates = [
-        evaluate_candidate(model, c, n_units, t_zone, t_out, target, horizon) for c in combos
+        evaluate_candidate(model, c, n_units, t_zone, t_out, target, horizon, floor) for c in combos
     ]
     feasible = [c for c in candidates if c.feasible]
     if feasible:

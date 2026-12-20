@@ -71,7 +71,7 @@ On first start each zone replays the last 14 days of recorder history so the mod
 Every AC starts in **observe**. Nothing is ever commanded until you set an AC's *controller* to
 `control`. Suggested path: run in observe for a week, compare *Recommended start* and each AC's
 *start time* with what you would have done, check *Model error (MAE)*, then switch the units you
-trust to `control`. `Heat now` always works for the enabled units.
+trust to `control`. `Heat now` and the setback only ever touch units in `control`.
 
 In control mode: commands only where a unit differs from the wanted state; at most 3 attempts per
 run; a failing unit never aborts the run; never starts while the inhibit entity is on, outside
@@ -79,6 +79,39 @@ winter or when the zone is disabled (an active run is aborted without touching t
 switched back to observe/disabled stops being managed immediately; one run per deadline; a run
 ends after 4 hours at the latest; while the model has few observations the margin is raised to 30
 minutes; a run survives a Home Assistant restart.
+
+## Services
+
+Every service takes an optional `zone` (the zone's name); without it, **all zones** are addressed.
+Only ACs whose *controller* is `control` and that are on in a heating mode are ever commanded, by
+any service.
+
+| Service | What it does |
+|---|---|
+| `set_target` `temperature` | Target temperature of the zone (the same as the number entity). |
+| `set_deadline` `time` and/or `at` | `time`: the recurring daily deadline. `at`: a **one-off deadline** (for example the expected arrival time). It wins over the weekday schedule until it has passed, is not limited to winter or weekdays, and **ends the setback**. The planner starts the warm-up at the latest moment that still reaches the target at that time. When the deadline passes, the ACs are left at the target. |
+| `clear_one_off_deadline` | Cancel a pending one-off deadline. |
+| `setback` `temperature` | House empty: set the controlled ACs that are on to the setback temperature (default 18 °C) with a quiet fan, abort a running warm-up and pause the weekday schedule. **Ignored while a one-off deadline is pending** (somebody is on the way home), so a periodic "house is empty" automation cannot undo a return warm-up. |
+| `end_setback` | Clear the setback state without changing any AC. |
+| `heat_now` | Start warming immediately (ends the setback). The run ends at the target like any other. |
+| `cancel_run`, `reset_model`, `import_history` | As the names say. |
+
+### Building presence automations
+
+The integration does the thermal part (when to start, how long, which ACs); your automations only
+decide *whether the house is occupied and when somebody arrives*:
+
+| Situation | Automation |
+|---|---|
+| Everybody has been away for N minutes (one person leaving changes nothing) | `predictive_heating.setback` |
+| Somebody is heading home with an estimated travel time *T* | `predictive_heating.set_deadline` with `at: now + T` (repeat on every ETA update; harmless) |
+| That person turns around / is no longer heading home | `clear_one_off_deadline`, then `setback` |
+| Somebody is home and the zone is still in setback | `predictive_heating.heat_now` |
+| Morning on weekdays | Nothing: the recurring deadline runs by itself unless the zone is in setback |
+| One zone should not follow the weekday schedule (for example a bedroom) | Turn its *Weekday schedule* switch off |
+
+Because a one-off deadline carries the arrival time, the warm-up starts when it must, not when
+somebody first sets off; staying late or being out of town starts nothing until the ETA is close.
 
 ## Unavailable sensors and ACs
 
@@ -111,8 +144,8 @@ One device per zone.
   control) and *model* (default / auto / a model).
 - Zone controls: target temperature, safety margin, warm-up AC setpoint, deadline, enabled,
   default model, heat now. Binary sensors: deadline at risk, heating run, data problem.
-- Services (optional `zone` field to address one zone): `reset_model`, `import_history`,
-  `heat_now`, `cancel_run`.
+- Services: see [Services](#services). Extra zone entities: *Setback* and *Weekday schedule*
+  switches, *Setback temperature* number.
 
 ### Diagnostics
 
@@ -141,6 +174,7 @@ climates ─> which units are heating (hvac_action, else setpoint − unit tempe
               │
               ▼
    planner: zone model = default model's heat loss + each AC's gain from ITS model;
+            ACs that are on hold their own setpoint while the plan waits (thermostat floor);
             simulate every combination of the planned ACs, latest start that still reaches the target
             `margin` minutes before the deadline, cheapest feasible combination wins
 ```
@@ -181,18 +215,3 @@ uv venv /tmp/phvenv && uv pip install -p /tmp/phvenv pytest-homeassistant-custom
 
 Not tested: real air conditioners. Run *observe* first.
 
-## Coexisting with the existing helpers and automations
-
-The new integration does **not** know about presence. Keep these automations: they decide *whether
-the house is occupied*:
-
-- `heating_house_empty_setback` (18 °C when both are away) and `heating_return_warm_up`
-  (restore before arrival) — set `input_boolean.climate_setback_active_house_empty` as the
-  inhibit entity so the morning run never fights the setback.
-
-Replace when you move to *control*: `heating_first_floor_morning_warm_up`,
-`script.first_floor_warm_up`, `script.first_floor_warm_up_estimate`,
-`heating_warm_up_restart_recovery` and the helpers `first_floor_warm_up_model`,
-`first_floor_warm_up_running`, `first_floor_comfort_temperature`, `first_floor_ready_time`.
-(`heating_return_warm_up` currently calls the estimate script for its lead time; switch it to
-the *Predicted heating duration* sensor before deleting the script.)

@@ -115,6 +115,7 @@ class Engine:
         minutes_to_deadline: float,
         margin_min: float,
         unit_keys: list[str | None] | None = None,
+        floor: float | None = None,
     ) -> Plan:
         model: ThermalModel = self.active
         if unit_keys is not None:
@@ -128,6 +129,7 @@ class Engine:
             target,
             minutes_to_deadline,
             margin_min,
+            floor,
         )
 
     # -- reporting ----------------------------------------------------------------------

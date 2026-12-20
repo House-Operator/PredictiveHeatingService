@@ -27,6 +27,7 @@ from .coordinator import (
     S_NO_DATA,
     S_NO_DEADLINE,
     S_NOT_WINTER,
+    S_SETBACK,
     HeatingData,
     PredictiveHeatingCoordinator,
 )
@@ -46,6 +47,7 @@ STATUSES = [
     S_NOT_WINTER,
     S_NO_DEADLINE,
     S_HEATING,
+    S_SETBACK,
     STATUS_NO_HEATING_NEEDED,
     STATUS_WAITING,
     STATUS_START_NOW,
@@ -197,6 +199,8 @@ class PHSensor(PredictiveHeatingEntity, SensorEntity):
                 "run": data.run,
                 "recent_decisions": list(c.decisions)[-10:],
             }
+        if key == "next_deadline":
+            return {"one_off": data.one_off, "setback": data.setback}
         if key == "model_error":
             return {"models": c.engine.comparison(), "selected": c.engine.selected}
         if key == "windows_learned":
