@@ -82,6 +82,7 @@ from .core.predictor import (
     TOLERANCE,
     Plan,
 )
+from .sources import TemplateReader, is_template, to_celsius
 from .core.schedule import next_deadline
 from .core.windows import Sample
 from .core.zone import valid_indoor, valid_outdoor, zone_temperature
@@ -227,6 +228,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             update_interval=timedelta(minutes=UPDATE_INTERVAL_MIN),
         )
         self.entry = entry
+        self.templates = TemplateReader(hass)
         conf = {**entry.data, **entry.options}
         self.zone_name: str = conf.get(CONF_NAME) or entry.title or "Zone"
         self.climates: list[str] = list(conf.get(CONF_CLIMATES, []))
@@ -259,6 +261,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self._signature: tuple[Any, ...] | None = None
         self._importing = False
         self._control_errors: list[str] = []
+        self._last_template_error: str | None = None
 
     # ------------------------------------------------------------------ lifecycle
     async def async_setup(self) -> None:
@@ -370,13 +373,22 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
 
     # ------------------------------------------------------------------ reading the house
     def _read_number(self, entity_id: str | None, now: datetime) -> float | None:
+        """A number from an entity id, a weather entity (its temperature) or a template."""
         if not entity_id:
             return None
+        if is_template(entity_id):
+            text = self.templates.text(entity_id)
+            return _num(text) if text is not None else None
         state = self.hass.states.get(entity_id)
         if state is None or state.state.lower() in BAD_STATES:
             return None
         if (now - state.last_reported).total_seconds() > STALE_SENSOR_MIN * 60:
             return None
+        if entity_id.startswith("weather."):  # the value of a weather entity is its temperature
+            value = _num(state.attributes.get("temperature"))
+            if value is None:
+                return None
+            return to_celsius(value, state.attributes.get("temperature_unit"))
         return _num(state.state)
 
     def _outdoor(self, now: datetime) -> tuple[float | None, str]:
@@ -409,6 +421,11 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
     def _is_winter(self, now: datetime) -> bool:
         if not self.season_entity:
             return True
+        if is_template(self.season_entity):  # a template answers "winter" or "summer"
+            text = self.templates.text(self.season_entity)
+            if text and text.lower() in ("winter", "summer"):
+                return text.lower() == "winter"
+            return now.month in (11, 12, 1, 2, 3)
         state = self.hass.states.get(self.season_entity)
         value = state.attributes.get(self.season_attribute) if state else None
         if isinstance(value, str) and value.strip():
@@ -459,6 +476,14 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
 
         # --- outdoor: sensor, else the last value seen, else a mild-winter assumption
         data.outdoor_temp, data.outdoor_source = self._outdoor(now)
+        if self.templates.errors:
+            problems.append("template_error")
+            message = "; ".join(f"{k[:60]}: {v[:120]}" for k, v in self.templates.errors.items())
+            if message != self._last_template_error:
+                self._last_template_error = message
+                self.log("template_error", message)
+        else:
+            self._last_template_error = None
         if data.outdoor_source != "sensor":
             problems.append("outdoor_unavailable")
         plan_outdoor = data.outdoor_temp
