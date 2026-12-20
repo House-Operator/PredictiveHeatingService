@@ -1,3 +1,60 @@
+set_target:
+  fields:
+    temperature:
+      required: true
+      example: 23
+      selector:
+        number:
+          min: 16
+          max: 28
+          step: 0.5
+          unit_of_measurement: "°C"
+    zone:
+      required: false
+      selector:
+        text:
+set_deadline:
+  fields:
+    time:
+      required: false
+      example: "07:10:00"
+      selector:
+        time:
+    at:
+      required: false
+      example: "2026-12-21 18:30:00"
+      selector:
+        datetime:
+    zone:
+      required: false
+      selector:
+        text:
+clear_one_off_deadline:
+  fields:
+    zone:
+      required: false
+      selector:
+        text:
+setback:
+  fields:
+    temperature:
+      required: false
+      example: 18
+      selector:
+        number:
+          min: 10
+          max: 30
+          unit_of_measurement: "°C"
+    zone:
+      required: false
+      selector:
+        text:
+end_setback:
+  fields:
+    zone:
+      required: false
+      selector:
+        text:
 reset_model:
   fields:
     zone:

@@ -32,6 +32,8 @@ SETTING_MARGIN = "margin_min"
 SETTING_SETPOINT = "setpoint"
 SETTING_DEADLINE = "deadline"  # "HH:MM"
 SETTING_ENABLED = "enabled"
+SETTING_SETBACK_TEMP = "setback_temperature"
+SETTING_SCHEDULE = "schedule_enabled"  # the recurring weekday deadline
 SETTING_MODEL = "model"  # the zone's default model
 SETTING_UNIT_MODES = "unit_modes"
 SETTING_UNIT_MODELS = "unit_models"
@@ -50,6 +52,8 @@ DEFAULT_SETTINGS = {
     SETTING_DEADLINE: "07:10",
     SETTING_ENABLED: True,
     SETTING_MODEL: "auto",
+    SETTING_SETBACK_TEMP: 18.0,
+    SETTING_SCHEDULE: True,
 }
 DEFAULT_UNIT_MODE = UNIT_OBSERVE  # nothing is ever switched until the user opts in per unit
 
@@ -62,6 +66,11 @@ HISTORY_DAYS = 14
 HISTORY_STEP_MIN = 5
 REQUIRED_SAMPLE_AGE_MIN = 30  # a reading older than this is not trusted
 
+SERVICE_SET_TARGET = "set_target"
+SERVICE_SET_DEADLINE = "set_deadline"
+SERVICE_CLEAR_ONE_OFF = "clear_one_off_deadline"
+SERVICE_SETBACK = "setback"
+SERVICE_END_SETBACK = "end_setback"
 SERVICE_RESET_MODEL = "reset_model"
 SERVICE_IMPORT_HISTORY = "import_history"
 SERVICE_HEAT_NOW = "heat_now"
@@ -69,3 +78,5 @@ SERVICE_CANCEL = "cancel_run"
 
 FAN_WHILE_HEATING = "low"
 FAN_WHEN_REACHED = "quiet"
+FAN_SETBACK = "quiet"
+HOLD_DROOP = 0.2  # a thermostat holding 23 counts as holding a 23 target

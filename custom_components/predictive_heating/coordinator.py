@@ -43,9 +43,11 @@ from .const import (
     DEFAULT_UNIT_MODE,
     DEFAULT_WEEKDAYS,
     DOMAIN,
+    FAN_SETBACK,
     FAN_WHEN_REACHED,
     FAN_WHILE_HEATING,
     HISTORY_DAYS,
+    HOLD_DROOP,
     HISTORY_STEP_MIN,
     MODEL_DEFAULT,
     RUN_TIMEOUT_MIN,
@@ -54,6 +56,8 @@ from .const import (
     SETTING_ENABLED,
     SETTING_MARGIN,
     SETTING_MODEL,
+    SETTING_SCHEDULE,
+    SETTING_SETBACK_TEMP,
     SETTING_SETPOINT,
     SETTING_TARGET,
     SETTING_UNIT_MODELS,
@@ -99,6 +103,7 @@ S_NO_DATA = "no_data"
 S_NOT_WINTER = "not_winter"
 S_NO_DEADLINE = "no_deadline"
 S_HEATING = "heating"
+S_SETBACK = "setback"
 
 # what an AC unit is doing right now
 A_UNAVAILABLE = "unavailable"
@@ -188,6 +193,8 @@ class HeatingData:
     status: str = S_NO_DATA
     summary: str = ""
     problems: list[str] = field(default_factory=list)
+    one_off: bool = False  # the deadline is a one-off (return) deadline
+    setback: bool = False
     winter: bool = True
     inhibited: bool = False
     trusted: bool = False
@@ -243,6 +250,8 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self.unit_models: dict[str, str] = {}
         self.engine = Engine(len(self.climates), self.settings[SETTING_MODEL])
         self.run: dict[str, Any] | None = None
+        self.setback_active = False
+        self.deadline_once: datetime | None = None
         self.completed_deadline: str | None = None
         self.history_imported = False
         self.decisions: deque[dict[str, Any]] = deque(maxlen=60)
@@ -271,6 +280,9 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             run = stored.get("run")
             self.run = run if isinstance(run, dict) else None
             self.completed_deadline = stored.get("completed_deadline")
+            self.setback_active = bool(stored.get("setback_active"))
+            once = dt_util.parse_datetime(str(stored.get("deadline_once") or ""))
+            self.deadline_once = once if once and once.tzinfo else None
             self.history_imported = bool(stored.get("history_imported"))
             remembered = stored.get("last_outdoor")
             if isinstance(remembered, list) and len(remembered) == 2:
@@ -300,6 +312,8 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             "engine": self.engine.to_dict(),
             "run": self.run,
             "completed_deadline": self.completed_deadline,
+            "setback_active": self.setback_active,
+            "deadline_once": self.deadline_once.isoformat() if self.deadline_once else None,
             "history_imported": self.history_imported,
             "last_outdoor": (
                 [self._last_outdoor[0].isoformat(), self._last_outdoor[1]]
@@ -497,6 +511,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         # --- plan, then the per-unit view, then (maybe) act
         self._plan(data, local, plan_outdoor)
         self._control_errors = []
+        await self._one_off_housekeeping(data, local)
         if self.run is not None or self._should_start(data):
             await self._control(data, local)
         data.problems.extend(self._control_errors)
@@ -522,14 +537,36 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             keys.append(None if choice == MODEL_DEFAULT else choice)
         return keys
 
-    def _plan(self, data: HeatingData, local: datetime, outdoor: float) -> None:
+    def _floor(self, data: HeatingData) -> float | None:
+        """The room temperature the units' own thermostats are holding right now."""
+        setpoints = []
+        for index in data.available:
+            state = self._unit_state(self.climates[index])
+            value = _num(state.attributes.get("temperature")) if state else None
+            if value is not None:
+                setpoints.append(value)
+        return max(setpoints) - HOLD_DROOP if setpoints else None
+
+    def _pick_deadline(self, local: datetime) -> tuple[datetime | None, bool]:
+        """(deadline, is_one_off): a pending one-off deadline wins over the weekday schedule."""
+        once = self.deadline_once
+        if once is not None:
+            grace = DEADLINE_GRACE_MIN if self.run is not None else 0.0
+            if local <= once + timedelta(minutes=grace):
+                return once, True
+        if not self.settings[SETTING_SCHEDULE]:
+            return None, False
         tz = dt_util.get_default_time_zone()
         grace = DEADLINE_GRACE_MIN if self.run is not None else 0.0
         try:
             at = time.fromisoformat(str(self.settings[SETTING_DEADLINE]))
         except ValueError:
             at = time.fromisoformat(DEFAULT_SETTINGS[SETTING_DEADLINE])
-        data.deadline = next_deadline(local, at, self.weekdays, tz, grace)
+        return next_deadline(local, at, self.weekdays, tz, grace), False
+
+    def _plan(self, data: HeatingData, local: datetime, outdoor: float) -> None:
+        data.setback = self.setback_active
+        data.deadline, data.one_off = self._pick_deadline(local)
         if data.deadline is None:
             data.status = S_NO_DEADLINE
             return
@@ -554,13 +591,17 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             max(data.minutes_to_deadline, 0.0),
             margin,
             unit_keys=self._unit_keys(),
+            floor=self._floor(data),
         )
         plan = data.plan
         data.status = plan.status
         if plan.start_in_min is not None:
             data.recommended_start = local + timedelta(minutes=plan.start_in_min)
-        if not data.winter:
-            data.status = S_NOT_WINTER
+        if not data.one_off:  # a one-off (return) deadline is an explicit request
+            if not data.winter:
+                data.status = S_NOT_WINTER
+            elif self.setback_active:
+                data.status = S_SETBACK
 
     def _build_units(self, data: HeatingData, local: datetime) -> None:
         plan = data.plan
@@ -628,16 +669,23 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         if not self.settings[SETTING_ENABLED]:
             return f"{name}: disabled."
         if data.status == S_NO_DEADLINE:
-            return f"{name}: no deadline day selected."
+            return f"{name}: no deadline (schedule off or no weekday selected)."
         if data.zone_temp is None:
             return f"{name}: no usable temperature (all sensors and ACs unavailable)."
         deadline = data.deadline.strftime("%a %H:%M") if data.deadline else "?"
         base = f"{name}: {temp}, target {target:.1f} °C by {deadline}"
+        if data.one_off:
+            base += " (return warm-up)"
         if data.status == S_HEATING and self.run:
             names = [u.name for u in data.units if u.controlled]
             return f"{base}. Heating now with {', '.join(names) or 'no unit'}."
         if data.status == S_NOT_WINTER:
             return f"{base}. Not winter: no heating is started."
+        if data.status == S_SETBACK:
+            return (
+                f"{name}: {temp}, setback (house empty, setpoint "
+                f"{float(self.settings[SETTING_SETBACK_TEMP]):.0f} °C); no scheduled warm-up."
+            )
         plan = data.plan
         if plan is None:
             return f"{base}."
@@ -685,8 +733,10 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             return False
         if not self.settings[SETTING_ENABLED]:
             return False
-        if not data.winter or data.inhibited or data.zone_temp is None:
+        if data.inhibited or data.zone_temp is None:
             return False
+        if not data.one_off and (not data.winter or self.setback_active):
+            return False  # scheduled runs: winter only, never while the house is in setback
         if self.completed_deadline == data.deadline.isoformat():
             return False
         if plan.status == STATUS_NO_HEATING_NEEDED:
@@ -852,18 +902,107 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self.log("finish", f"{result} after {outcome['minutes']} min at {data.zone_temp}")
         self.run = None
 
+    async def _one_off_housekeeping(self, data: HeatingData, local: datetime) -> None:
+        """After a one-off (return) deadline: leave the ACs at the target, then forget it."""
+        once = self.deadline_once
+        if once is None or self.run is not None:
+            return
+        key = once.isoformat()
+        if local >= once and self.completed_deadline != key:
+            # nothing needed heating (or it was never started): still end at the target
+            if not data.inhibited:
+                units = [
+                    i for i in data.available if self.unit_mode(self.climates[i]) == UNIT_CONTROL
+                ]
+                await self._settle({"units": units}, hold_target=True)
+            self.completed_deadline = key
+            self.log("return", "one-off deadline reached, units left at the target")
+        if self.completed_deadline == key and local >= once:
+            self.deadline_once = None
+
     # ------------------------------------------------------------------ user actions
+    def _control_units(self, data: HeatingData | None = None) -> list[int]:
+        """Units that are on in a heating mode and set to control (the only ones ever commanded)."""
+        data = data or self.data
+        available = data.available if data else []
+        return [i for i in available if self.unit_mode(self.climates[i]) == UNIT_CONTROL]
+
+    async def async_set_deadline(
+        self, at_time: time | None = None, once: datetime | None = None
+    ) -> None:
+        """Change the recurring deadline time and/or set a one-off (return) deadline."""
+        if at_time is None and once is None:
+            raise ValueError("a time or a one-off date and time is required")
+        if at_time is not None:
+            self.settings[SETTING_DEADLINE] = at_time.strftime("%H:%M")
+            self.log("deadline", f"recurring {self.settings[SETTING_DEADLINE]}")
+        if once is not None:
+            if once.tzinfo is None:
+                once = once.replace(tzinfo=dt_util.get_default_time_zone())
+            self.deadline_once = max(once, dt_util.now())
+            self.setback_active = False  # somebody is coming back: the house is no longer empty
+            self.completed_deadline = None if self.completed_deadline == self.deadline_once.isoformat() else self.completed_deadline
+            self.log("deadline", f"one-off {self.deadline_once.isoformat(timespec='minutes')}")
+        self._schedule_save()
+        await self.async_refresh()
+
+    async def async_clear_one_off(self) -> None:
+        if self.deadline_once is not None:
+            self.deadline_once = None
+            self.log("deadline", "one-off deadline cleared")
+            self._schedule_save()
+            await self.async_refresh()
+
+    async def async_setback(self, temperature: float | None = None) -> bool:
+        """The house is empty: lower the setpoint and quiet the fan of the controlled units.
+
+        Only setpoint and fan are written; units that are off are left alone.  Ignored
+        while a return deadline is pending (somebody is on the way home).
+        """
+        local = dt_util.now()
+        if self.deadline_once is not None and local <= self.deadline_once:
+            self.log("setback", "ignored: a return deadline is pending")
+            return False
+        temp = float(temperature if temperature is not None else self.settings[SETTING_SETBACK_TEMP])
+        if self.run is not None:
+            await self._finish("aborted", self.data or HeatingData(now=local), local, restore=False)
+        self.setback_active = True
+        self._control_errors = []
+        for index in self._control_units():
+            entity = self.climates[index]
+            state = self._unit_state(entity)
+            if state is None or state.state not in HEAT_MODES:
+                continue
+            low = _num(state.attributes.get("min_temp"))
+            high = _num(state.attributes.get("max_temp"))
+            wanted = min(max(temp, low if low is not None else temp), high if high is not None else temp)
+            current = _num(state.attributes.get("temperature"))
+            if current is None or abs(current - wanted) > 0.01:
+                await self._call("set_temperature", entity, temperature=wanted)
+            fan_modes = state.attributes.get("fan_modes") or []
+            if FAN_SETBACK in fan_modes and state.attributes.get("fan_mode") != FAN_SETBACK:
+                await self._call("set_fan_mode", entity, fan_mode=FAN_SETBACK)
+        self.log("setback", f"on at {temp:.0f} °C")
+        self._schedule_save()
+        await self.async_refresh()
+        return True
+
+    async def async_end_setback(self) -> None:
+        if self.setback_active:
+            self.setback_active = False
+            self.log("setback", "ended (nothing restored)")
+            self._schedule_save()
+            await self.async_refresh()
+
     async def async_heat_now(self) -> None:
-        """Start a manual run with every enabled unit (ignores the schedule)."""
+        """Start a manual run with every controlled unit (ignores the schedule and the setback)."""
         local = dt_util.now()
         data = self.data
-        units = [
-            i
-            for i in (data.available if data else range(len(self.climates)))
-            if self.unit_mode(self.climates[i]) != UNIT_DISABLED
-        ]
+        units = self._control_units(data)
         if self.run is not None or not units:
+            self.log("heat_now", "nothing to do: no unit in control mode that is on")
             return
+        self.setback_active = False
         self.run = {
             "deadline": (local + timedelta(minutes=RUN_TIMEOUT_MIN)).isoformat(),
             "started": local.isoformat(timespec="seconds"),

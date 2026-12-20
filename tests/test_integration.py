@@ -491,7 +491,13 @@ async def test_heat_now_service_and_cancel(recorder_mock, hass, freezer) -> None
     c = entry.runtime_data
     await hass.services.async_call(DOMAIN, "heat_now", blocking=True)
     await hass.async_block_till_done()
-    assert c.run and c.run["reason"] == "manual" and len(temp) == 2  # works even in observe mode
+    assert c.run is None and not temp  # units in observe mode are never commanded, not even manually
+    await c.async_set_setting("schedule_enabled", False)  # so only Heat now can start a run
+    await c.async_set_unit_mode(DINING, "control")
+    await hass.services.async_call(DOMAIN, "heat_now", blocking=True)
+    await hass.async_block_till_done()
+    assert c.run and c.run["reason"] == "manual" and c.run["units"] == [1]
+    assert {call.data["entity_id"] for call in temp} == {DINING}
     assert not mode
     await hass.services.async_call(DOMAIN, "cancel_run", blocking=True)
     await hass.async_block_till_done()
@@ -615,3 +621,170 @@ async def test_unit_switched_off_mid_run_is_not_turned_back_on(hass, freezer) ->
         await tick(hass, freezer)
     assert not mode and all(call.data["entity_id"] != LIVING for call in temp)
     assert {u.entity_id: u.role for u in c.data.units}[LIVING] == "not_on"
+
+
+# --- services: target, deadline, setback, return ----------------------------------------------
+from homeassistant.exceptions import ServiceValidationError  # noqa: E402
+
+
+async def test_set_target_and_set_deadline_services(hass, freezer) -> None:
+    set_house(hass)
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    await hass.services.async_call(DOMAIN, "set_target", {"temperature": 21.5}, blocking=True)
+    assert c.settings["target"] == 21.5
+    await hass.services.async_call(DOMAIN, "set_deadline", {"time": "06:45:00"}, blocking=True)
+    assert c.settings["deadline"] == "06:45"
+    assert hass.states.get(entity_id(hass, "time", "deadline_time")).state == "06:45:00"
+    assert c.data.deadline.strftime("%H:%M") == "06:45"
+    # addressed by zone name; unknown zones are an error, not silence
+    await hass.services.async_call(DOMAIN, "set_target", {"temperature": 22, "zone": "Living area"}, blocking=True)
+    assert c.settings["target"] == 22
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "set_target", {"temperature": 22, "zone": "Nope"}, blocking=True)
+    # out-of-range values and an empty set_deadline are rejected
+    import voluptuous as vol
+
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(DOMAIN, "set_target", {"temperature": 40}, blocking=True)
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(DOMAIN, "set_deadline", {}, blocking=True)
+
+
+async def test_setback_lowers_setpoint_and_fan_but_never_power(hass, freezer) -> None:
+    set_house(hass, zone=22.0)
+    set_climate(hass, LIVING, "heat", 25, 22.0, fan="low")
+    set_climate(hass, DINING, "off", 18, 22.0, fan="auto")
+    mode = async_mock_service(hass, "climate", "set_hvac_mode")
+    off = async_mock_service(hass, "climate", "turn_off")
+    temp = async_mock_service(hass, "climate", "set_temperature")
+    fan = async_mock_service(hass, "climate", "set_fan_mode")
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    await control_all(c)
+
+    await hass.services.async_call(DOMAIN, "setback", blocking=True)
+    assert c.setback_active
+    assert [(x.data["entity_id"], x.data["temperature"]) for x in temp] == [(LIVING, 18.0)]
+    assert [(x.data["entity_id"], x.data["fan_mode"]) for x in fan] == [(LIVING, "quiet")]
+    assert not mode and not off  # the off unit stays off, nothing is powered
+    assert hass.states.get(entity_id(hass, "switch", "setback")).state == "on"
+    assert hass.states.get(entity_id(hass, "sensor", "status")).state == "setback"
+
+    # the setback temperature is a setting and a parameter
+    temp.clear()
+    set_climate(hass, LIVING, "heat", 18, 22.0, fan="quiet")
+    await hass.services.async_call(DOMAIN, "setback", {"temperature": 20}, blocking=True)
+    assert [x.data["temperature"] for x in temp] == [20.0]
+
+
+async def test_setback_only_touches_controlled_units(hass, freezer) -> None:
+    set_house(hass, zone=22.0)
+    temp = async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    entry = await setup(hass, freezer)  # both units default to observe
+    c = entry.runtime_data
+    await hass.services.async_call(DOMAIN, "setback", blocking=True)
+    assert not temp  # observe means observe
+
+
+async def test_setback_pauses_the_weekday_schedule_and_end_setback_resumes_it(hass, freezer) -> None:
+    set_house(hass, zone=15.0)
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    await control_all(c)
+    assert c.run is not None  # house occupied: the morning warm-up starts
+    await hass.services.async_call(DOMAIN, "setback", blocking=True)
+    assert c.run is None and c.engine.outcomes.last["result"] == "aborted"
+    await tick(hass, freezer)
+    assert c.run is None  # empty house: no scheduled warm-up
+    await hass.services.async_call(DOMAIN, "end_setback", blocking=True)
+    assert not c.setback_active
+    await tick(hass, freezer)
+    assert c.run is not None  # back to the schedule
+
+
+async def test_one_off_return_deadline_warms_up_during_setback(hass, freezer) -> None:
+    set_house(hass, zone=18.0)
+    temp = async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    entry = await setup(hass, freezer)  # Monday 06:00, schedule deadline 07:10
+    c = entry.runtime_data
+    await control_all(c)
+    await c.async_cancel_run()
+    await hass.services.async_call(DOMAIN, "setback", blocking=True)
+    assert c.setback_active and c.run is None
+
+    # somebody is coming home in 25 minutes: a one-off deadline ends the setback and plans the warm-up
+    arrival = dt_util.now() + timedelta(minutes=25)
+    await hass.services.async_call(DOMAIN, "set_deadline", {"at": arrival.isoformat()}, blocking=True)
+    assert not c.setback_active
+    assert c.data.one_off and abs((c.data.deadline - arrival).total_seconds()) < 1
+    assert c.run is not None and c.run["reason"] == "schedule"  # 25 minutes is too short: start now
+    assert hass.states.get(entity_id(hass, "sensor", "next_deadline")).attributes["one_off"] is True
+    assert c.data.status == "heating"
+
+    # while a return is pending, a (heartbeat) setback must not undo it
+    temp.clear()
+    assert await c.async_setback() is False
+    assert c.run is not None and not temp
+
+    # the arrival goes away again: cancel the return, then the setback applies
+    await hass.services.async_call(DOMAIN, "clear_one_off_deadline", blocking=True)
+    assert c.deadline_once is None
+    assert await c.async_setback() is True and c.run is None
+
+
+async def test_one_off_deadline_without_heating_still_ends_at_the_target(hass, freezer) -> None:
+    set_house(hass, zone=24.0)  # already warm
+    set_climate(hass, LIVING, "heat", 18, 24.0, fan="quiet")
+    set_climate(hass, DINING, "heat", 18, 24.0, fan="quiet")
+    temp = async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    await control_all(c)
+    await hass.services.async_call(DOMAIN, "setback", blocking=True)
+    arrival = dt_util.now() + timedelta(minutes=20)
+    temp.clear()
+    await hass.services.async_call(DOMAIN, "set_deadline", {"at": arrival.isoformat()}, blocking=True)
+    assert c.run is None and c.deadline_once is not None  # nothing to heat, the deadline is kept
+    await tick(hass, freezer, 25)  # the deadline passes
+    # the units are left at the target instead of staying at the setback temperature
+    assert {x.data["temperature"] for x in temp} == {23.0}
+    assert c.deadline_once is None
+
+
+async def test_schedule_switch_off_stops_weekday_runs_only(hass, freezer) -> None:
+    set_house(hass, zone=15.0)
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": entity_id(hass, "switch", "schedule")}, blocking=True
+    )
+    await control_all(c)
+    assert c.run is None and c.data.status == "no_deadline"
+    # a one-off deadline still works
+    await c.async_set_deadline(once=dt_util.now() + timedelta(minutes=30))
+    assert c.run is not None
+
+
+async def test_the_thermostat_floor_removes_phantom_morning_runs(hass, freezer) -> None:
+    # the living AC holds 27 C and the room is 24 C: no heating is needed, whatever the weather does
+    set_climate(hass, LIVING, "heat", 27, 26.8, fan="quiet")
+    set_climate(hass, DINING, "off", 18, 24.0)
+    hass.states.async_set(S_LIVING, "24.0")
+    hass.states.async_set(S_DINING, "24.0")
+    hass.states.async_set(S_OUT, "0.0")
+    freezer.move_to("2026-12-21T00:00:00+02:00")  # 7 hours before the deadline
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    assert c.data.status == "no_heating_needed"
+    # the same room with the AC at a setback setpoint does need the morning warm-up
+    set_climate(hass, LIVING, "heat", 18, 24.0, fan="quiet")
+    await c.async_refresh()
+    assert c.data.status in ("waiting", "start_now", "deadline_at_risk")

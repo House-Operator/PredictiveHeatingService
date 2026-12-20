@@ -127,7 +127,8 @@
           "start_now": "Start now",
           "deadline_at_risk": "Deadline at risk",
           "unreachable": "Unreachable",
-          "no_units": "No units"
+          "no_units": "No units",
+          "setback": "Setback (house empty)"
         }
       },
       "active_model": {
@@ -173,6 +174,9 @@
       },
       "heating_setpoint": {
         "name": "Warm-up AC setpoint"
+      },
+      "setback_temperature": {
+        "name": "Setback temperature"
       }
     },
     "time": {
@@ -186,6 +190,12 @@
       },
       "heat_now": {
         "name": "Heat now"
+      },
+      "schedule": {
+        "name": "Weekday schedule"
+      },
+      "setback": {
+        "name": "Setback"
       }
     },
     "select": {
@@ -262,6 +272,72 @@
     "cancel_run": {
       "name": "Cancel run",
       "description": "Stop the active heating run (the units keep their current settings).",
+      "fields": {
+        "zone": {
+          "name": "Zone",
+          "description": "Zone name; empty applies to every zone."
+        }
+      }
+    },
+    "set_target": {
+      "name": "Set target temperature",
+      "description": "Set the temperature the zone should reach at the deadline.",
+      "fields": {
+        "temperature": {
+          "name": "Temperature",
+          "description": "Target in °C."
+        },
+        "zone": {
+          "name": "Zone",
+          "description": "Zone name; empty applies to every zone."
+        }
+      }
+    },
+    "set_deadline": {
+      "name": "Set deadline",
+      "description": "Change the recurring deadline time and/or set a one-off (return) deadline. A one-off deadline ends the setback and wins over the weekday schedule until it has passed.",
+      "fields": {
+        "time": {
+          "name": "Recurring time",
+          "description": "New daily deadline time."
+        },
+        "at": {
+          "name": "One-off date and time",
+          "description": "Be warm at this moment, once (for example the expected arrival at home)."
+        },
+        "zone": {
+          "name": "Zone",
+          "description": "Zone name; empty applies to every zone."
+        }
+      }
+    },
+    "clear_one_off_deadline": {
+      "name": "Clear one-off deadline",
+      "description": "Cancel a pending one-off (return) deadline.",
+      "fields": {
+        "zone": {
+          "name": "Zone",
+          "description": "Zone name; empty applies to every zone."
+        }
+      }
+    },
+    "setback": {
+      "name": "Setback",
+      "description": "House empty: set the controlled ACs that are on to the setback temperature with a quiet fan and pause scheduled warm-ups. Never switches a unit on or off. Ignored while a one-off deadline is pending.",
+      "fields": {
+        "temperature": {
+          "name": "Temperature",
+          "description": "Setback setpoint; defaults to the zone's setback temperature."
+        },
+        "zone": {
+          "name": "Zone",
+          "description": "Zone name; empty applies to every zone."
+        }
+      }
+    },
+    "end_setback": {
+      "name": "End setback",
+      "description": "Clear the setback state without changing any AC.",
       "fields": {
         "zone": {
           "name": "Zone",

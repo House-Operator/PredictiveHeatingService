@@ -7,10 +7,17 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
     DOMAIN,
+    SERVICE_CLEAR_ONE_OFF,
+    SERVICE_END_SETBACK,
+    SERVICE_SET_DEADLINE,
+    SERVICE_SET_TARGET,
+    SERVICE_SETBACK,
+    SETTING_TARGET,
     HISTORY_DAYS,
     SERVICE_CANCEL,
     SERVICE_HEAT_NOW,
@@ -50,6 +57,32 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             await coordinator.async_import_history(call.data.get("days", HISTORY_DAYS))
             await coordinator.async_request_refresh()
 
+    def need_zone(call: ServiceCall) -> list[PredictiveHeatingCoordinator]:
+        found = selected(call)
+        if not found:
+            raise ServiceValidationError(f"no zone named {call.data.get('zone')!r}")
+        return found
+
+    async def set_target(call: ServiceCall) -> None:
+        for coordinator in need_zone(call):
+            await coordinator.async_set_setting(SETTING_TARGET, float(call.data["temperature"]))
+
+    async def set_deadline(call: ServiceCall) -> None:
+        for coordinator in need_zone(call):
+            await coordinator.async_set_deadline(call.data.get("time"), call.data.get("at"))
+
+    async def clear_one_off(call: ServiceCall) -> None:
+        for coordinator in need_zone(call):
+            await coordinator.async_clear_one_off()
+
+    async def setback(call: ServiceCall) -> None:
+        for coordinator in need_zone(call):
+            await coordinator.async_setback(call.data.get("temperature"))
+
+    async def end_setback(call: ServiceCall) -> None:
+        for coordinator in need_zone(call):
+            await coordinator.async_end_setback()
+
     async def heat_now(call: ServiceCall) -> None:
         for coordinator in selected(call):
             await coordinator.async_heat_now()
@@ -73,6 +106,45 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         ),
     )
     zone_only = vol.Schema({vol.Optional("zone"): cv.string})
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_TARGET,
+        set_target,
+        vol.Schema(
+            {
+                vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=16, max=28)),
+                vol.Optional("zone"): cv.string,
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_DEADLINE,
+        set_deadline,
+        vol.All(
+            vol.Schema(
+                {
+                    vol.Optional("time"): cv.time,
+                    vol.Optional("at"): cv.datetime,
+                    vol.Optional("zone"): cv.string,
+                }
+            ),
+            cv.has_at_least_one_key("time", "at"),
+        ),
+    )
+    hass.services.async_register(DOMAIN, SERVICE_CLEAR_ONE_OFF, clear_one_off, zone_only)
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SETBACK,
+        setback,
+        vol.Schema(
+            {
+                vol.Optional("temperature"): vol.All(vol.Coerce(float), vol.Range(min=10, max=30)),
+                vol.Optional("zone"): cv.string,
+            }
+        ),
+    )
+    hass.services.async_register(DOMAIN, SERVICE_END_SETBACK, end_setback, zone_only)
     hass.services.async_register(DOMAIN, SERVICE_HEAT_NOW, heat_now, zone_only)
     hass.services.async_register(DOMAIN, SERVICE_CANCEL, cancel_run, zone_only)
     return True

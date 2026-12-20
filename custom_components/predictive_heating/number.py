@@ -9,7 +9,7 @@ from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import SETTING_MARGIN, SETTING_SETPOINT, SETTING_TARGET
+from .const import SETTING_MARGIN, SETTING_SETBACK_TEMP, SETTING_SETPOINT, SETTING_TARGET
 from .coordinator import PredictiveHeatingCoordinator
 from .entity import PredictiveHeatingEntity
 
@@ -25,6 +25,12 @@ NUMBERS = (
         "safety_margin", SETTING_MARGIN, 0.0, 90.0, 1.0,
         UnitOfTime.MINUTES, NumberDeviceClass.DURATION,
         "Aim to reach the target this many minutes before the deadline, to absorb prediction error.",
+    ),
+    (
+        "setback_temperature", SETTING_SETBACK_TEMP, 16.0, 24.0, 1.0,
+        UnitOfTemperature.CELSIUS, NumberDeviceClass.TEMPERATURE,
+        "The setpoint written to each controlled AC when the house is empty (setback). Only the "
+        "setpoint and the fan are changed; a unit that is off stays off.",
     ),
     (
         "heating_setpoint", SETTING_SETPOINT, 18.0, 30.0, 1.0,
