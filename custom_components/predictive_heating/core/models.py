@@ -18,11 +18,14 @@ and compared with the others automatically.
 
 from __future__ import annotations
 
+import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
 
 from .linalg import nnls_normal
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -141,13 +144,16 @@ class _WeightedRC(ThermalModel):
 
     # to be provided by the concrete models
     @abstractmethod
-    def _n_inputs(self) -> int: ...
+    def _n_inputs(self) -> int:
+        """Number of heating inputs of the model."""
 
     @abstractmethod
-    def _features(self, heating: tuple[float, ...]) -> list[float]: ...
+    def _features(self, heating: tuple[float, ...]) -> list[float]:
+        """The model features for one heating pattern."""
 
     @abstractmethod
-    def _prior(self) -> list[float]: ...
+    def _prior(self) -> list[float]:
+        """The starting parameters before anything was learned."""
 
     def _row(self, t_in: float, t_out: float, heating: tuple[float, ...]) -> list[float]:
         return [*self._features(heating), -(t_in - t_out)]
@@ -194,7 +200,7 @@ class _WeightedRC(ThermalModel):
                 self.combos = dict(state.get("combos", {}))
                 self._fit()
         except (KeyError, TypeError, ValueError):
-            pass
+            _LOGGER.debug("Ignoring unusable stored state of the %s model", self.key)
 
 
 class PerUnitRC(_WeightedRC):
@@ -312,7 +318,7 @@ class ConstantRate(ThermalModel):
         try:
             self.heating_rate = float(state.get("heating_rate", self.heating_rate))
         except (TypeError, ValueError):
-            pass
+            _LOGGER.debug("Ignoring unusable stored heating rate of the %s model", self.key)
 
 
 MODEL_REGISTRY: dict[str, type[ThermalModel]] = {
