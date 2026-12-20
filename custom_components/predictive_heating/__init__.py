@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-import voluptuous as vol
+from collections.abc import Callable, Coroutine
+from typing import Any
+
+import probatio as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -40,8 +43,14 @@ PLATFORMS = [
 type PredictiveHeatingConfigEntry = ConfigEntry[PredictiveHeatingCoordinator]
 
 
-async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Register the domain services once."""
+
+    def register(
+        domain: str, name: str, handler: Callable[[ServiceCall], Coroutine[Any, Any, None]], schema: Any
+    ) -> None:
+        # Home Assistant types the schema parameter with a partly unknown generic
+        hass.services.async_register(domain, name, handler, schema)  # pyright: ignore[reportUnknownMemberType]
 
     def coordinators() -> list[PredictiveHeatingCoordinator]:
         return [e.runtime_data for e in hass.config_entries.async_loaded_entries(DOMAIN)]
@@ -105,10 +114,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         for coordinator in selected(call):
             await coordinator.async_cancel_run()
 
-    hass.services.async_register(
+    register(
         DOMAIN, SERVICE_RESET_MODEL, reset_model, vol.Schema({vol.Optional("model"): cv.string, vol.Optional("zone"): cv.string})
     )
-    hass.services.async_register(
+    register(
         DOMAIN,
         SERVICE_IMPORT_HISTORY,
         import_history,
@@ -120,7 +129,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         ),
     )
     zone_only = vol.Schema({vol.Optional("zone"): cv.string})
-    hass.services.async_register(
+    register(
         DOMAIN,
         SERVICE_SET_TARGET,
         set_target,
@@ -131,7 +140,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             }
         ),
     )
-    hass.services.async_register(
+    register(
         DOMAIN,
         "set_schedule_days",
         set_schedule_days,
@@ -142,7 +151,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             }
         ),
     )
-    hass.services.async_register(
+    register(
         DOMAIN,
         SERVICE_SET_DEADLINE,
         set_deadline,
@@ -157,8 +166,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             cv.has_at_least_one_key("time", "at"),
         ),
     )
-    hass.services.async_register(DOMAIN, SERVICE_CLEAR_ONE_OFF, clear_one_off, zone_only)
-    hass.services.async_register(
+    register(DOMAIN, SERVICE_CLEAR_ONE_OFF, clear_one_off, zone_only)
+    register(
         DOMAIN,
         SERVICE_SETBACK,
         setback,
@@ -169,9 +178,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             }
         ),
     )
-    hass.services.async_register(DOMAIN, SERVICE_END_SETBACK, end_setback, zone_only)
-    hass.services.async_register(DOMAIN, SERVICE_HEAT_NOW, heat_now, zone_only)
-    hass.services.async_register(DOMAIN, SERVICE_CANCEL, cancel_run, zone_only)
+    register(DOMAIN, SERVICE_END_SETBACK, end_setback, zone_only)
+    register(DOMAIN, SERVICE_HEAT_NOW, heat_now, zone_only)
+    register(DOMAIN, SERVICE_CANCEL, cancel_run, zone_only)
     return True
 
 

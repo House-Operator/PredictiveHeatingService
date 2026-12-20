@@ -642,7 +642,7 @@ async def test_set_target_and_set_deadline_services(hass, freezer) -> None:
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "set_target", {"temperature": 22, "zone": "Nope"}, blocking=True)
     # out-of-range values and an empty set_deadline are rejected
-    import voluptuous as vol
+    import probatio as vol
 
     with pytest.raises(vol.Invalid):
         await hass.services.async_call(DOMAIN, "set_target", {"temperature": 40}, blocking=True)

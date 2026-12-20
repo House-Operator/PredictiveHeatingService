@@ -33,7 +33,7 @@ jobs:
       - name: Ruff
         run: uv run --locked ruff check .
 
-      - name: Pyright (core/ in strict mode)
+      - name: Pyright (strict)
         run: uv run --locked pyright
 
   tests:

@@ -45,7 +45,7 @@ UNIT_CONTROL = "control"  # part of the recommendation and commanded
 UNIT_MODES = [UNIT_DISABLED, UNIT_OBSERVE, UNIT_CONTROL]
 MODEL_DEFAULT = "default"  # a unit follows the zone's default model
 
-DEFAULT_SETTINGS = {
+DEFAULT_SETTINGS: dict[str, float | str | bool] = {
     SETTING_TARGET: 23.0,
     SETTING_MARGIN: 10.0,
     SETTING_SETPOINT: 25.0,

@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.binary_sensor import (
-    BinarySensorDeviceClass,
-    BinarySensorEntity,
-)
+from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -32,10 +30,8 @@ class DeadlineAtRisk(PredictiveHeatingEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        data = self.coordinator.data
-        if data is None or data.plan is None:
-            return None
-        return data.plan.at_risk
+        plan = self.coordinator.data.plan
+        return None if plan is None else plan.at_risk
 
 
 class RunActive(PredictiveHeatingEntity, BinarySensorEntity):
@@ -57,10 +53,7 @@ class DataProblem(PredictiveHeatingEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        data = self.coordinator.data
-        if data is None:
-            return None
-        return any(p.split(":")[0] not in INFORMATIONAL for p in data.problems)
+        return any(p.split(":")[0] not in INFORMATIONAL for p in self.coordinator.data.problems)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

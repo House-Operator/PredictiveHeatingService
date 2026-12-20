@@ -39,10 +39,7 @@ class PredictiveHeatingUnitEntity(PredictiveHeatingEntity):
 
     @property
     def info(self) -> UnitInfo | None:
-        data = self.coordinator.data
-        if data is None:
-            return None
-        for unit in data.units:
+        for unit in self.coordinator.data.units:
             if unit.entity_id == self.unit_entity:
                 return unit
         return None

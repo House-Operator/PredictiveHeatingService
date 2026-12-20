@@ -29,7 +29,7 @@ class DeadlineTime(PredictiveHeatingEntity, TimeEntity):
         try:
             return dtime.fromisoformat(str(self.coordinator.settings[SETTING_DEADLINE]))
         except ValueError:
-            return dtime.fromisoformat(DEFAULT_SETTINGS[SETTING_DEADLINE])
+            return dtime.fromisoformat(str(DEFAULT_SETTINGS[SETTING_DEADLINE]))
 
     async def async_set_value(self, value: dtime) -> None:
         await self.coordinator.async_set_setting(SETTING_DEADLINE, value.strftime("%H:%M"))
