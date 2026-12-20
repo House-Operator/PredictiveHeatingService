@@ -95,6 +95,7 @@ async def tick(hass: HomeAssistant, freezer, minutes: int = 2) -> None:
 
 # --- config flow --------------------------------------------------------------
 async def test_config_flow_zones(hass: HomeAssistant) -> None:
+    CONFIG = {k: v for k, v in globals()["CONFIG"].items() if k != "weekdays"}  # days: the Schedule days entity
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert result["type"] == "form"
 
@@ -773,47 +774,36 @@ async def test_schedule_switch_off_stops_weekday_runs_only(hass, freezer) -> Non
     assert c.run is not None
 
 
-async def test_selected_days_decide_the_recurring_deadline(hass, freezer) -> None:
-    set_house(hass, zone=15.0)
-    entry = await setup(hass, freezer)
-    assert entry.runtime_data.data.deadline.weekday() == 0  # Monday 07:10
-    # Tuesday and Thursday only, chosen in the options (the zone reloads)
-    hass.config_entries.async_update_entry(entry, options={"weekdays": ["tue", "thu"]})
-    await hass.async_block_till_done()
-    c = entry.runtime_data
-    assert c.weekdays == {1, 3} and c.data.deadline.weekday() == 1
-    # no day selected: no recurring deadline (not "every day")
-    hass.config_entries.async_update_entry(entry, options={"weekdays": []})
-    await hass.async_block_till_done()
-    c = entry.runtime_data
-    assert c.data.deadline is None and c.data.status == "no_deadline"
-
-
-async def test_set_schedule_days_service_and_options_validation(hass, freezer) -> None:
+async def test_schedule_days_text_and_service_validate_and_accept_short_names(hass, freezer) -> None:
     from homeassistant.exceptions import ServiceValidationError
 
     set_house(hass, zone=15.0)
     entry = await setup(hass, freezer)
-    # full names, short names and any case work
-    await hass.services.async_call(
-        DOMAIN, "set_schedule_days", {"days": ["Tuesday", "thu", "SAT"]}, blocking=True
-    )
-    await hass.async_block_till_done()
-    assert entry.options["weekdays"] == ["tue", "thu", "sat"]
-    assert entry.runtime_data.weekdays == {1, 3, 5}
+    c = entry.runtime_data
+    text = entity_id(hass, "text", "schedule_days")
+    assert hass.states.get(text).state == "Mon, Tue, Wed, Thu, Fri"
+    assert c.data.deadline.weekday() == 0  # Monday 07:10
+    # typed with full names, short names, any case; applied at once (no reload)
+    await hass.services.async_call("text", "set_value", {"entity_id": text, "value": "Tuesday, thu, SAT"}, blocking=True)
+    assert hass.states.get(text).state == "Tue, Thu, Sat"
+    assert c.weekdays == {1, 3, 5} and c.data.deadline.weekday() == 1
     # a wrong day is an error and changes nothing
     with pytest.raises(ServiceValidationError):
-        await hass.services.async_call(DOMAIN, "set_schedule_days", {"days": ["Mon", "DSDsadas"]}, blocking=True)
-    assert entry.options["weekdays"] == ["tue", "thu", "sat"]
-    # the options dialog normalises typed days and rejects wrong ones
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
-    base = {**CONFIG}
-    bad = await hass.config_entries.options.async_configure(flow["flow_id"], {**base, "weekdays": ["Mon", "DSDsadas"]})
-    assert bad["errors"] == {"weekdays": "invalid_day"}
-    none = await hass.config_entries.options.async_configure(flow["flow_id"], {**base, "weekdays": []})
-    assert none["errors"] == {"weekdays": "no_days"}
-    ok = await hass.config_entries.options.async_configure(flow["flow_id"], {**base, "weekdays": ["Monday", "fri"]})
-    assert ok["type"] == "create_entry" and ok["data"]["weekdays"] == ["mon", "fri"]
+        await hass.services.async_call("text", "set_value", {"entity_id": text, "value": "Mon, DSDsadas"}, blocking=True)
+    assert hass.states.get(text).state == "Tue, Thu, Sat"
+    # the service takes a list, same rules
+    await hass.services.async_call(DOMAIN, "set_schedule_days", {"days": ["Monday", "fri"]}, blocking=True)
+    assert hass.states.get(text).state == "Mon, Fri"
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "set_schedule_days", {"days": ["Mon", "nope"]}, blocking=True)
+    assert c.weekdays == {0, 4}
+    # at least one day
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call("text", "set_value", {"entity_id": text, "value": "   "}, blocking=True)
+    # it survives a restart of the zone
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(text).state == "Mon, Fri"
 
 
 async def test_the_thermostat_floor_removes_phantom_morning_runs(hass, freezer) -> None:

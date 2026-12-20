@@ -60,7 +60,6 @@ warm-up setpoint* to leave the AC untouched.
    - the outdoor temperature sensor,
    - optional season entity (control only runs in winter; attribute must be `winter`, calendar
      fallback Nov–Mar) and an *inhibit* entity (while `on`, the zone never starts a run),
-   - the days of the schedule (select one or more, or type them as `Monday` or `Mon`; wrong names are rejected; change later with *Configure* on the zone or with `predictive_heating.set_schedule_days`).
 3. Repeat for further zones.
 
 On first start each zone replays the last 14 days of recorder history so the models are not blind
@@ -89,7 +88,7 @@ any service.
 | Service | What it does |
 |---|---|
 | `set_target` `temperature` | Target temperature of the zone (the same as the number entity). |
-| `set_schedule_days` `days` | The days of the recurring deadline, e.g. `[Monday, tue, Friday]`. Full and short names, any case; anything else is rejected and nothing changes. The zone reloads (models are kept). |
+| `set_schedule_days` `days` | The days of the recurring deadline, e.g. `[Monday, tue, Friday]`, same as the *Schedule days* text entity. Full and short names, any case; anything else is rejected and nothing changes. |
 | `set_deadline` `time` and/or `at` | `time`: the recurring daily deadline. `at`: a **one-off deadline** (for example the expected arrival time). It wins over the schedule until it has passed, is not limited to winter or weekdays, and **ends the setback**. The planner starts the warm-up at the latest moment that still reaches the target at that time. When the deadline passes, the ACs are left at the target. |
 | `clear_one_off_deadline` | Cancel a pending one-off deadline. |
 | `setback` `temperature` | House empty: set the controlled ACs that are on to the setback temperature (default 18 °C) with a quiet fan, abort a running warm-up and pause the schedule. **Ignored while a one-off deadline is pending** (somebody is on the way home), so a periodic "house is empty" automation cannot undo a return warm-up. |
@@ -109,7 +108,7 @@ decide *whether the house is occupied and when somebody arrives*:
 | That person turns around / is no longer heading home | `clear_one_off_deadline`, then `setback` |
 | Somebody is home and the zone is still in setback | `predictive_heating.heat_now` |
 | Morning on weekdays | Nothing: the recurring deadline runs by itself unless the zone is in setback |
-| One zone should only follow the schedule on some days (for example a bedroom) | *Configure* the zone and select its days; the *Schedule* switch turns the recurring deadline off completely |
+| One zone should only follow the schedule on some days (for example a bedroom) | change its *Schedule days* text (for example `Mon, Wed, Fri` or `Monday, Tuesday`; a wrong day is refused); the *Schedule* switch turns the recurring deadline off completely |
 
 Because a one-off deadline carries the arrival time, the warm-up starts when it must, not when
 somebody first sets off; staying late or being out of town starts nothing until the ETA is close.
