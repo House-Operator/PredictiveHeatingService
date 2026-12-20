@@ -33,7 +33,6 @@ SETTING_SETPOINT = "setpoint"
 SETTING_DEADLINE = "deadline"  # "HH:MM"
 SETTING_ENABLED = "enabled"
 SETTING_SETBACK_TEMP = "setback_temperature"
-SETTING_DAYS = "days"  # weekday keys of the recurring deadline, e.g. ["mon", "tue"]
 SETTING_SCHEDULE = "schedule_enabled"  # the recurring weekday deadline
 SETTING_MODEL = "model"  # the zone's default model
 SETTING_UNIT_MODES = "unit_modes"
@@ -55,7 +54,6 @@ DEFAULT_SETTINGS = {
     SETTING_MODEL: "auto",
     SETTING_SETBACK_TEMP: 18.0,
     SETTING_SCHEDULE: True,
-    SETTING_DAYS: list(DEFAULT_WEEKDAYS),
 }
 DEFAULT_UNIT_MODE = UNIT_OBSERVE  # nothing is ever switched until the user opts in per unit
 

@@ -10,6 +10,7 @@
           "indoor_sensors": "Temperature sensors of this zone",
           "outdoor_sensor": "Outdoor temperature sensor",
           "zone_method": "How to combine the zone sensors",
+          "weekdays": "Days of the schedule",
           "season_entity": "Season entity (optional)",
           "season_attribute": "Season attribute",
           "inhibit_entity": "Inhibit entity (optional)",
@@ -23,14 +24,17 @@
           "season_entity": "Control only runs in winter. The attribute must contain \"winter\"; if it is missing, November to March counts as winter. Leave empty to ignore the season.",
           "inhibit_entity": "While this entity is on, the zone never starts a run (for example an empty-house setback flag).",
           "after_reached": "'Hold the target' sets the AC thermostat back to the target temperature once the zone is warm, so it does not keep heating towards the (higher) warm-up setpoint. 'Keep the warm-up setpoint' leaves the AC as it is.",
-          "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature."
+          "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature.",
+          "weekdays": "Select one or more days, or type them (Monday or Mon). Change it later with Configure on the zone."
         }
       }
     },
     "error": {
       "no_climates": "Select at least one climate entity.",
       "no_sensors": "Select at least one temperature sensor.",
-      "unit_in_other_zone": "One of these AC units already belongs to another zone."
+      "unit_in_other_zone": "One of these AC units already belongs to another zone.",
+      "invalid_day": "Not a day. Use Monday or Mon, Tuesday or Tue, Wednesday or Wed, Thursday or Thu, Friday or Fri, Saturday or Sat, Sunday or Sun.",
+      "no_days": "Select at least one day (to switch the recurring deadline off completely use the Schedule switch)."
     }
   },
   "options": {
@@ -43,6 +47,7 @@
           "indoor_sensors": "Temperature sensors of this zone",
           "outdoor_sensor": "Outdoor temperature sensor",
           "zone_method": "How to combine the zone sensors",
+          "weekdays": "Days of the schedule",
           "season_entity": "Season entity (optional)",
           "season_attribute": "Season attribute",
           "inhibit_entity": "Inhibit entity (optional)",
@@ -56,14 +61,17 @@
           "season_entity": "Control only runs in winter. The attribute must contain \"winter\"; if it is missing, November to March counts as winter. Leave empty to ignore the season.",
           "inhibit_entity": "While this entity is on, the zone never starts a run (for example an empty-house setback flag).",
           "after_reached": "'Hold the target' sets the AC thermostat back to the target temperature once the zone is warm, so it does not keep heating towards the (higher) warm-up setpoint. 'Keep the warm-up setpoint' leaves the AC as it is.",
-          "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature."
+          "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature.",
+          "weekdays": "Select one or more days, or type them (Monday or Mon). Saving reloads the zone."
         }
       }
     },
     "error": {
       "no_climates": "Select at least one climate entity.",
       "no_sensors": "Select at least one temperature sensor.",
-      "unit_in_other_zone": "One of these AC units already belongs to another zone."
+      "unit_in_other_zone": "One of these AC units already belongs to another zone.",
+      "invalid_day": "Not a day. Use Monday or Mon, Tuesday or Tue, Wednesday or Wed, Thursday or Thu, Friday or Fri, Saturday or Sat, Sunday or Sun.",
+      "no_days": "Select at least one day (to switch the recurring deadline off completely use the Schedule switch)."
     }
   },
   "selector": {
@@ -72,6 +80,17 @@
         "mean": "Average",
         "median": "Median",
         "first": "First valid sensor"
+      }
+    },
+    "weekdays": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
       }
     },
     "after_reached": {
@@ -215,11 +234,6 @@
           "constant_rate": "Constant rate (baseline)"
         }
       }
-    },
-    "text": {
-      "schedule_days": {
-        "name": "Schedule days"
-      }
     }
   },
   "services": {
@@ -339,7 +353,7 @@
     },
     "set_schedule_days": {
       "name": "Set schedule days",
-      "description": "Choose the days on which the recurring deadline applies. Full names and short forms are both accepted (Monday or Mon); anything else is rejected and nothing changes.",
+      "description": "Choose the days on which the recurring deadline applies. Full names and short forms are both accepted (Monday or Mon); anything else is rejected. The zone reloads; learned models are kept.",
       "fields": {
         "days": {
           "name": "Days",
