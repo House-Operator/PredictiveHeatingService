@@ -56,17 +56,17 @@ warm-up setpoint* to leave the AC untouched.
 1. Copy `custom_components/predictive_heating` to `<config>/custom_components/predictive_heating`
    and restart Home Assistant.
 2. *Settings → Devices & services → Add integration → Predictive Heating*, then define a zone:
-   - a name, the AC units (`climate.*`), the temperature sensors of this zone,
+   - a name, the AC units (`climate.*`), the temperature sensors of this zone (one line each: an entity id or a template),
    - the outdoor temperature: a sensor, a weather entity (its `temperature` attribute is used,
      converted from °F if needed) or a template, see *Entities or templates* below,
    - optional season (control only runs in winter): an entity whose attribute is `winter`, or a
-     template that gives `winter` or `summer`; calendar fallback Nov–Mar) and an *inhibit* entity (while `on`, the zone never starts a run),
+     template that gives `winter` or `summer`; calendar fallback Nov–Mar) and an *inhibit* source (an entity that is `on`, or a template that answers `true`/`on`/`yes`/`1`; the zone never starts a run meanwhile),
    - the days of the schedule (select one or more, or type them as `Monday` or `Mon`; wrong names are rejected; change later with *Configure* on the zone or with `predictive_heating.set_schedule_days`).
 3. Repeat for further zones.
 
 ### Entities or templates
 
-The *Outdoor temperature* and *Season* fields take either an entity id or a template. A value that
+The *Temperature sensors*, *Outdoor temperature*, *Season* and *Inhibit* fields take either an entity id or a template. A value that
 contains `{{` or `{%` is treated as a template, anything else as an entity id.
 
 | Field | Example | Result |
@@ -75,6 +75,8 @@ contains `{{` or `{%` is treated as a template, anything else as an entity id.
 | Outdoor temperature | `weather.home_2` | the `temperature` attribute of the weather entity |
 | Outdoor temperature | `{{ state_attr('weather.home_2', 'temperature') }}` | the rendered number |
 | Season | `sensor.season` + attribute `season` | `winter` means winter |
+| Indoor sensor | `{{ state_attr('climate.living', 'current_temperature') }}` | the rendered number, averaged with the other sensors |
+| Inhibit | `{{ is_state('input_boolean.away', 'on') }}` | `true` inhibits |
 | Season | `{{ 'winter' if now().month in [11, 12, 1, 2, 3] else 'summer' }}` | `winter` or `summer` |
 
 A template that cannot be parsed is rejected in the dialog. A template that renders nothing usable
@@ -234,4 +236,3 @@ uv venv /tmp/phvenv && uv pip install -p /tmp/phvenv pytest-homeassistant-custom
   dropout, local-time diagnostics.
 
 Not tested: real air conditioners. Run *observe* first.
-

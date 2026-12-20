@@ -82,7 +82,7 @@ from .core.predictor import (
     TOLERANCE,
     Plan,
 )
-from .sources import TemplateReader, is_template, to_celsius
+from .sources import TRUE_TEXT, TemplateReader, is_template, to_celsius
 from .core.schedule import next_deadline
 from .core.windows import Sample
 from .core.zone import valid_indoor, valid_outdoor, zone_temperature
@@ -433,8 +433,15 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         return now.month in (11, 12, 1, 2, 3)  # attribute missing: calendar fallback
 
     def _is_inhibited(self, problems: list[str]) -> bool:
+        """The inhibit source is an entity (``on`` inhibits) or a template (a true answer inhibits)."""
         if not self.inhibit_entity:
             return False
+        if is_template(self.inhibit_entity):
+            text = self.templates.text(self.inhibit_entity)
+            if text is None:
+                problems.append("inhibit_unavailable:template")
+                return False
+            return text.lower() in TRUE_TEXT
         state = self.hass.states.get(self.inhibit_entity)
         if state is None or state.state.lower() in BAD_STATES:
             problems.append(f"inhibit_unavailable:{self.inhibit_entity}")
@@ -1084,8 +1091,9 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         try:
             end = dt_util.utcnow()
             start = end - timedelta(days=days)
-            entity_ids = [*self.climates, *self.indoor_sensors]
-            if self.outdoor_sensor:
+            # templates have no history of their own: those sources start learning live
+            entity_ids = [*self.climates, *(e for e in self.indoor_sensors if not is_template(e))]
+            if self.outdoor_sensor and not is_template(self.outdoor_sensor):
                 entity_ids.append(self.outdoor_sensor)
             history = await get_instance(self.hass).async_add_executor_job(
                 partial(
@@ -1120,7 +1128,10 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             out: list[tuple[datetime, float | None]] = []
             for state in history.get(entity_id or "", []):
                 bad = state.state.lower() in BAD_STATES
-                out.append((state.last_updated, None if bad else _num(state.state)))
+                value = state.state
+                if (entity_id or "").startswith("weather."):  # its temperature is an attribute
+                    value = state.attributes.get("temperature")
+                out.append((state.last_updated, None if bad else _num(value)))
             return out
 
         units: list[UnitHistory] = []
