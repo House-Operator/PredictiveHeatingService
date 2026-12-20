@@ -60,7 +60,6 @@ warm-up setpoint* to leave the AC untouched.
    - the outdoor temperature sensor,
    - optional season entity (control only runs in winter; attribute must be `winter`, calendar
      fallback Nov–Mar) and an *inhibit* entity (while `on`, the zone never starts a run),
-   - weekdays with a deadline.
 3. Repeat for further zones.
 
 On first start each zone replays the last 14 days of recorder history so the models are not blind
@@ -89,9 +88,9 @@ any service.
 | Service | What it does |
 |---|---|
 | `set_target` `temperature` | Target temperature of the zone (the same as the number entity). |
-| `set_deadline` `time` and/or `at` | `time`: the recurring daily deadline. `at`: a **one-off deadline** (for example the expected arrival time). It wins over the weekday schedule until it has passed, is not limited to winter or weekdays, and **ends the setback**. The planner starts the warm-up at the latest moment that still reaches the target at that time. When the deadline passes, the ACs are left at the target. |
+| `set_deadline` `time` and/or `at` | `time`: the recurring daily deadline. `at`: a **one-off deadline** (for example the expected arrival time). It wins over the schedule until it has passed, is not limited to winter or weekdays, and **ends the setback**. The planner starts the warm-up at the latest moment that still reaches the target at that time. When the deadline passes, the ACs are left at the target. |
 | `clear_one_off_deadline` | Cancel a pending one-off deadline. |
-| `setback` `temperature` | House empty: set the controlled ACs that are on to the setback temperature (default 18 °C) with a quiet fan, abort a running warm-up and pause the weekday schedule. **Ignored while a one-off deadline is pending** (somebody is on the way home), so a periodic "house is empty" automation cannot undo a return warm-up. |
+| `setback` `temperature` | House empty: set the controlled ACs that are on to the setback temperature (default 18 °C) with a quiet fan, abort a running warm-up and pause the schedule. **Ignored while a one-off deadline is pending** (somebody is on the way home), so a periodic "house is empty" automation cannot undo a return warm-up. |
 | `end_setback` | Clear the setback state without changing any AC. |
 | `heat_now` | Start warming immediately (ends the setback). The run ends at the target like any other. |
 | `cancel_run`, `reset_model`, `import_history` | As the names say. |
@@ -107,8 +106,8 @@ decide *whether the house is occupied and when somebody arrives*:
 | Somebody is heading home with an estimated travel time *T* | `predictive_heating.set_deadline` with `at: now + T` (repeat on every ETA update; harmless) |
 | That person turns around / is no longer heading home | `clear_one_off_deadline`, then `setback` |
 | Somebody is home and the zone is still in setback | `predictive_heating.heat_now` |
-| Morning on weekdays | Nothing: the recurring deadline runs by itself unless the zone is in setback |
-| One zone should not follow the weekday schedule (for example a bedroom) | Turn its *Weekday schedule* switch off |
+| Morning on the scheduled days | Nothing: the recurring deadline runs by itself unless the zone is in setback |
+| One zone should not follow the schedule on some days (for example a bedroom at the weekend) | Turn off that day's *Schedule …* switch, or the *Schedule* switch for no recurring deadline at all |
 
 Because a one-off deadline carries the arrival time, the warm-up starts when it must, not when
 somebody first sets off; staying late or being out of town starts nothing until the ETA is close.
@@ -144,7 +143,8 @@ One device per zone.
   control) and *model* (default / auto / a model).
 - Zone controls: target temperature, safety margin, warm-up AC setpoint, deadline, enabled,
   default model, heat now. Binary sensors: deadline at risk, heating run, data problem.
-- Services: see [Services](#services). Extra zone entities: *Setback* and *Weekday schedule*
+- Services: see [Services](#services). Extra zone entities: *Setback*, *Schedule* (master switch) and one
+  *Schedule Monday* … *Schedule Sunday* switch per day (the days the recurring deadline applies; new zones start with Monday to Friday)
   switches, *Setback temperature* number.
 
 ### Diagnostics
