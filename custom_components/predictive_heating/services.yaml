@@ -29,6 +29,27 @@ set_deadline:
       required: false
       selector:
         text:
+set_schedule_days:
+  fields:
+    days:
+      required: true
+      example: "Monday, Tuesday, Fri"
+      selector:
+        select:
+          multiple: true
+          custom_value: true
+          options:
+            - { value: mon, label: Monday }
+            - { value: tue, label: Tuesday }
+            - { value: wed, label: Wednesday }
+            - { value: thu, label: Thursday }
+            - { value: fri, label: Friday }
+            - { value: sat, label: Saturday }
+            - { value: sun, label: Sunday }
+    zone:
+      required: false
+      selector:
+        text:
 clear_one_off_deadline:
   fields:
     zone:

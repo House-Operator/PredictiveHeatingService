@@ -52,7 +52,6 @@ from .const import (
     MODEL_DEFAULT,
     RUN_TIMEOUT_MIN,
     SAVE_DELAY_S,
-    SETTING_DAYS,
     SETTING_DEADLINE,
     SETTING_ENABLED,
     SETTING_MARGIN,
@@ -69,7 +68,6 @@ from .const import (
     UNIT_MODES,
     UPDATE_INTERVAL_MIN,
     WEEKDAY_INDEX,
-    WEEKDAYS,
 )
 from .core.engine import AUTO, Engine
 from .core.heating import HEAT_MODES, infer_heating
@@ -235,6 +233,9 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self.indoor_sensors: list[str] = list(conf.get(CONF_INDOOR_SENSORS, []))
         self.outdoor_sensor: str | None = conf.get(CONF_OUTDOOR_SENSOR)
         self.zone_method: str = conf.get(CONF_ZONE_METHOD, "mean")
+        self.weekdays: set[int] = {
+            WEEKDAY_INDEX[d] for d in conf.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS) if d in WEEKDAY_INDEX
+        }
         self.season_entity: str | None = conf.get(CONF_SEASON_ENTITY)
         self.season_attribute: str = conf.get(CONF_SEASON_ATTRIBUTE, DEFAULT_SEASON_ATTRIBUTE)
         self.inhibit_entity: str | None = conf.get(CONF_INHIBIT_ENTITY)
@@ -245,10 +246,6 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
         self.settings: dict[str, Any] = dict(DEFAULT_SETTINGS)
-        # zones created before the day switches existed keep the weekdays they were set up with
-        self.settings[SETTING_DAYS] = [
-            d for d in conf.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS) if d in WEEKDAY_INDEX
-        ]
         self.unit_modes: dict[str, str] = {}
         self.unit_models: dict[str, str] = {}
         self.engine = Engine(len(self.climates), self.settings[SETTING_MODEL])
@@ -268,11 +265,9 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         stored = await self._store.async_load()
         if isinstance(stored, dict):
             saved = stored.get("settings") or {}
-            for key in DEFAULT_SETTINGS:
-                default = self.settings[key]
+            for key, default in DEFAULT_SETTINGS.items():
                 value = saved.get(key, default)
                 self.settings[key] = value if type(value) is type(default) else default
-            self.settings[SETTING_DAYS] = [d for d in self.settings[SETTING_DAYS] if d in WEEKDAY_INDEX]
             for entity, mode in (saved.get(SETTING_UNIT_MODES) or {}).items():
                 if entity in self.climates and mode in UNIT_MODES:
                     self.unit_modes[entity] = mode
@@ -343,19 +338,6 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
 
     def unit_model(self, entity_id: str) -> str:
         return self.unit_models.get(entity_id, MODEL_DEFAULT)
-
-    @property
-    def weekdays(self) -> set[int]:
-        """Weekdays (Monday=0) on which the recurring deadline applies."""
-        return {WEEKDAY_INDEX[d] for d in self.settings[SETTING_DAYS] if d in WEEKDAY_INDEX}
-
-    async def async_set_day(self, day: str, on: bool) -> None:
-        """Add or remove one weekday ("mon".."sun") of the recurring schedule."""
-        if day not in WEEKDAY_INDEX:
-            raise ValueError(f"unknown day {day}")
-        days = {d for d in self.settings[SETTING_DAYS] if d in WEEKDAY_INDEX}
-        days.add(day) if on else days.discard(day)
-        await self.async_set_setting(SETTING_DAYS, [d for d in WEEKDAYS if d in days])
 
     async def async_set_setting(self, key: str, value: Any) -> None:
         if key not in DEFAULT_SETTINGS:

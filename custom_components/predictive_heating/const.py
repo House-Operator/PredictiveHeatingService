@@ -22,7 +22,6 @@ AFTER_HOLD_TARGET = "hold_target"
 AFTER_KEEP_SETPOINT = "keep_setpoint"
 
 DEFAULT_WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"]
-WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 WEEKDAY_INDEX = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 DEFAULT_SEASON_ATTRIBUTE = "season"
 DEFAULT_HEATING_GAP = 0.5
@@ -34,8 +33,7 @@ SETTING_SETPOINT = "setpoint"
 SETTING_DEADLINE = "deadline"  # "HH:MM"
 SETTING_ENABLED = "enabled"
 SETTING_SETBACK_TEMP = "setback_temperature"
-SETTING_SCHEDULE = "schedule_enabled"  # the recurring deadline (master switch)
-SETTING_DAYS = "days"  # the weekdays on which the recurring deadline applies, e.g. ["mon", "tue"]
+SETTING_SCHEDULE = "schedule_enabled"  # the recurring weekday deadline
 SETTING_MODEL = "model"  # the zone's default model
 SETTING_UNIT_MODES = "unit_modes"
 SETTING_UNIT_MODELS = "unit_models"
@@ -56,7 +54,6 @@ DEFAULT_SETTINGS = {
     SETTING_MODEL: "auto",
     SETTING_SETBACK_TEMP: 18.0,
     SETTING_SCHEDULE: True,
-    SETTING_DAYS: list(DEFAULT_WEEKDAYS),
 }
 DEFAULT_UNIT_MODE = UNIT_OBSERVE  # nothing is ever switched until the user opts in per unit
 
