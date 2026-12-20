@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from homeassistant.core import HomeAssistant
-
 from custom_components.predictive_heating.sources import is_template, to_celsius, validate_source
+from homeassistant.core import HomeAssistant
 
 from .test_integration import S_DINING, S_LIVING, S_OUT, set_house, setup, tick
 

@@ -15,8 +15,6 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFl
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .core.schedule import parse_days
-from .sources import validate_source
 from .const import (
     AFTER_HOLD_TARGET,
     AFTER_KEEP_SETPOINT,
@@ -36,6 +34,8 @@ from .const import (
     DEFAULT_WEEKDAYS,
     DOMAIN,
 )
+from .core.schedule import parse_days
+from .sources import validate_source
 
 
 def _schema(defaults: dict[str, Any]) -> vol.Schema:
@@ -175,7 +175,7 @@ class PredictiveHeatingConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry: Any) -> "PredictiveHeatingOptionsFlow":
+    def async_get_options_flow(config_entry: Any) -> PredictiveHeatingOptionsFlow:
         return PredictiveHeatingOptionsFlow()
 
 

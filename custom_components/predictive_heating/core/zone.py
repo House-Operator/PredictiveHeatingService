@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from statistics import median
+from typing import TypeIs
 
 # physically sensible indoor range; anything else is a sensor fault
 INDOOR_MIN = 5.0
@@ -13,11 +15,11 @@ OUTDOOR_MAX = 50.0
 ZONE_METHODS = ("mean", "median", "first")
 
 
-def valid_indoor(value: float | None) -> bool:
+def valid_indoor(value: float | None) -> TypeIs[float]:
     return value is not None and INDOOR_MIN <= value <= INDOOR_MAX
 
 
-def valid_outdoor(value: float | None) -> bool:
+def valid_outdoor(value: float | None) -> TypeIs[float]:
     return value is not None and OUTDOOR_MIN <= value <= OUTDOOR_MAX
 
 
@@ -45,7 +47,7 @@ def zone_temperature(
     return combine(valid, method), len(valid)
 
 
-def combine(values: list[float], method: str = "mean") -> float:
+def combine(values: Sequence[float], method: str = "mean") -> float:
     """One value from several valid readings: ``mean``, ``median`` or ``first`` (configured order)."""
     if method == "median":
         return float(median(values))

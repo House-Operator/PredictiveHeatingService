@@ -9,7 +9,12 @@ from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import SETTING_MARGIN, SETTING_SETBACK_TEMP, SETTING_SETPOINT, SETTING_TARGET
+from .const import (
+    SETTING_MARGIN,
+    SETTING_SETBACK_TEMP,
+    SETTING_SETPOINT,
+    SETTING_TARGET,
+)
 from .coordinator import PredictiveHeatingCoordinator
 from .entity import PredictiveHeatingEntity
 

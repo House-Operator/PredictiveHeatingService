@@ -8,7 +8,31 @@ dependencies = []
 [dependency-groups]
 # pytest-homeassistant-custom-component pins the matching Home Assistant core;
 # bump this one line and run `uv lock` to test against a newer release.
-dev = ["pytest-homeassistant-custom-component==0.13.375"]
+dev = [
+    "pytest-homeassistant-custom-component==0.13.375",
+    "ruff",
+    "pyright",
+]
 
 [tool.uv]
 package = false
+
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+
+[tool.ruff.lint]
+# the rules the editor reports: imports, upgrades, bugbear-style simplifications,
+# silent try/except/continue, sorted __all__; plus pyflakes and the syntax errors
+select = ["E4", "E7", "E9", "F", "I", "UP", "PIE", "RUF022", "S112"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["homeassistant", "custom_components"]
+
+[tool.pyright]
+# core/ is pure Python (no Home Assistant imports) and must stay fully typed.
+# The Home Assistant glue is not type-checked: HA's own typing is incomplete
+# and moves between releases (for example voluptuous and probatio schemas).
+include = ["custom_components/predictive_heating/core"]
+pythonVersion = "3.14"
+typeCheckingMode = "strict"

@@ -12,11 +12,11 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 
+from custom_components.predictive_heating.const import DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from custom_components.predictive_heating.const import DOMAIN
 
 @pytest.fixture(autouse=True)
 def _integration_env(recorder_mock, enable_custom_integrations, freezer):
@@ -249,7 +249,6 @@ async def test_unit_entities_show_state_and_start_in_local_time(hass, freezer) -
     hass.states.async_set(S_DINING, "19.0")
     hass.states.async_set(S_OUT, "4.0")
     entry = await setup(hass, freezer)
-    c = entry.runtime_data
 
     state = hass.states.get(entity_id(hass, "sensor", f"{LIVING}_unit_state"))
     assert state.state == "heating"  # setpoint 25, room 19: full output
@@ -682,8 +681,7 @@ async def test_setback_only_touches_controlled_units(hass, freezer) -> None:
     set_house(hass, zone=22.0)
     temp = async_mock_service(hass, "climate", "set_temperature")
     async_mock_service(hass, "climate", "set_fan_mode")
-    entry = await setup(hass, freezer)  # both units default to observe
-    c = entry.runtime_data
+    await setup(hass, freezer)  # both units default to observe
     await hass.services.async_call(DOMAIN, "setback", blocking=True)
     assert not temp  # observe means observe
 
