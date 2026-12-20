@@ -109,7 +109,7 @@ decide *whether the house is occupied and when somebody arrives*:
 | That person turns around / is no longer heading home | `clear_one_off_deadline`, then `setback` |
 | Somebody is home and the zone is still in setback | `predictive_heating.heat_now` |
 | Morning on weekdays | Nothing: the recurring deadline runs by itself unless the zone is in setback |
-| One zone should only follow the schedule on some days (for example a bedroom) | *Configure* the zone and select its days; the *Schedule* switch turns the recurring deadline off completely |
+| One zone should only follow the schedule on some days (for example a bedroom) | *Configure* the zone and select its days; the *Schedule* switch stops the recurring deadline from being applied (the recommendation, predictions and learning keep running with the *Deadline* time and the zone target) |
 
 Because a one-off deadline carries the arrival time, the warm-up starts when it must, not when
 somebody first sets off; staying late or being out of town starts nothing until the ETA is close.
