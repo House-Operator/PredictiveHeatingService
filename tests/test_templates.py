@@ -207,13 +207,26 @@ async def test_config_flow_validates_indoor_and_inhibit(hass: HomeAssistant) -> 
 
 
 # --- several outdoor sources -----------------------------------------------------------------
-async def test_several_outdoor_sources_use_the_median(hass, freezer) -> None:
+@pytest.mark.parametrize(("method", "expected"), [("mean", 5.0), ("median", 3.0), ("first", 2.0)])
+async def test_several_outdoor_sources_follow_the_combine_method(hass, freezer, method, expected) -> None:
     set_house(hass, zone=15.0, out=2.0)  # S_OUT = 2.0
     weather(hass, 3.0)
-    hass.states.async_set("sensor.garden", "10.0")  # an outlier does not move the result
-    entry = await setup(hass, freezer, {"outdoor_sensor": [S_OUT, TEMPLATE, "sensor.garden"]})
+    hass.states.async_set("sensor.garden", "10.0")
+    options = {"outdoor_sensor": [S_OUT, TEMPLATE, "sensor.garden"], "zone_method": method}
+    entry = await setup(hass, freezer, options)
     c = entry.runtime_data
-    assert c.data.outdoor_temp == pytest.approx(3.0) and c.data.outdoor_source == "sensor"
+    assert c.data.outdoor_temp == pytest.approx(expected) and c.data.outdoor_source == "sensor"
+
+
+async def test_first_method_skips_a_failing_first_source(hass, freezer) -> None:
+    set_house(hass, zone=15.0, out=2.0)
+    weather(hass, 4.0)
+    entry = await setup(hass, freezer, {"outdoor_sensor": [S_OUT, WEATHER], "zone_method": "first"})
+    c = entry.runtime_data
+    assert c.data.outdoor_temp == pytest.approx(2.0)
+    hass.states.async_set(S_OUT, "unavailable")
+    await tick(hass, freezer, 2)
+    assert c.data.outdoor_temp == pytest.approx(4.0)  # the next valid one
 
 
 async def test_one_of_several_outdoor_sources_failing_is_skipped_and_named(hass, freezer) -> None:
@@ -221,7 +234,7 @@ async def test_one_of_several_outdoor_sources_failing_is_skipped_and_named(hass,
     weather(hass, 4.0)
     entry = await setup(hass, freezer, {"outdoor_sensor": [S_OUT, WEATHER]})
     c = entry.runtime_data
-    assert c.data.outdoor_temp == pytest.approx(3.0)
+    assert c.data.outdoor_temp == pytest.approx(3.0)  # mean of 2 and 4
     hass.states.async_set(S_OUT, "unavailable")
     await tick(hass, freezer, 2)
     assert c.data.outdoor_temp == pytest.approx(4.0) and c.data.outdoor_source == "sensor"
@@ -243,7 +256,7 @@ async def test_history_of_several_outdoor_sources_is_merged(hass, freezer) -> No
     from homeassistant.util import dt as dt_util
 
     set_house(hass, zone=15.0)
-    entry = await setup(hass, freezer, {"outdoor_sensor": ["sensor.a", "sensor.b"]})
+    entry = await setup(hass, freezer, {"outdoor_sensor": ["sensor.a", "sensor.b"], "zone_method": "mean"})
     c = entry.runtime_data
     end = dt_util.utcnow()
     start = end - timedelta(hours=3)

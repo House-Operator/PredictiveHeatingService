@@ -42,10 +42,21 @@ def zone_temperature(
     ]
     if not valid:
         return None, 0
+    return combine(valid, method), len(valid)
+
+
+def combine(values: list[float], method: str = "mean") -> float:
+    """One value from several valid readings: ``mean``, ``median`` or ``first`` (configured order)."""
     if method == "median":
-        value = float(median(valid))
-    elif method == "first":
-        value = valid[0]
-    else:
-        value = sum(valid) / len(valid)
-    return value, len(valid)
+        return float(median(values))
+    if method == "first":
+        return values[0]
+    return sum(values) / len(values)
+
+
+def outdoor_temperature(readings: list[float | None], method: str = "mean") -> tuple[float | None, int]:
+    """Combine outdoor sources the same way as the indoor sensors."""
+    valid = [r for r in readings if valid_outdoor(r)]
+    if not valid:
+        return None, 0
+    return combine(valid, method), len(valid)

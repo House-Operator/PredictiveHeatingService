@@ -8,7 +8,6 @@ override the zone defaults.
 from __future__ import annotations
 
 import logging
-import statistics
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
@@ -86,7 +85,7 @@ from .core.predictor import (
 from .sources import TRUE_TEXT, TemplateReader, is_template, to_celsius
 from .core.schedule import next_deadline
 from .core.windows import Sample
-from .core.zone import valid_indoor, valid_outdoor, zone_temperature
+from .core.zone import combine, outdoor_temperature, valid_indoor, valid_outdoor, zone_temperature
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -397,9 +396,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
 
     def _outdoor(self, now: datetime) -> tuple[float | None, str]:
         readings = [self._read_number(e, now) for e in self.outdoor_sensors]
-        good = [r for r in readings if valid_outdoor(r)]
-        # the median: with several sensors one wrong value does not move the result
-        value = statistics.median(good) if good else None
+        value, _ = outdoor_temperature(readings, self.zone_method)  # same method as the indoor sensors
         self._outdoor_failed = [e for e, r in zip(self.outdoor_sensors, readings) if not valid_outdoor(r)]
         if value is not None:
             self._last_outdoor = (now, value)  # type: ignore[assignment]
@@ -1144,10 +1141,9 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             return out
 
         def merged_series(parts: list[list[tuple[datetime, float | None]]]):
-            """Several outdoor sensors become one series: the median of the latest known values."""
-            parts = [p for p in parts if p]
-            if len(parts) < 2:
-                return parts[0] if parts else []
+            """Several outdoor sources become one series, combined as live (``first`` keeps the order)."""
+            if len([p for p in parts if p]) < 2:
+                return next((p for p in parts if p), [])
             times = sorted({t for part in parts for t, _ in part})
             latest: list[float | None] = [None] * len(parts)
             index = [0] * len(parts)
@@ -1157,8 +1153,8 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
                     while index[i] < len(part) and part[index[i]][0] <= t:
                         latest[i] = part[index[i]][1]
                         index[i] += 1
-                known = [v for v in latest if v is not None]
-                out.append((t, statistics.median(known) if known else None))
+                known = [v for v in latest if valid_outdoor(v)]
+                out.append((t, combine(known, self.zone_method) if known else None))
             return out
 
         units: list[UnitHistory] = []
