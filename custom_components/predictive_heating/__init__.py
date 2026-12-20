@@ -11,6 +11,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
+    CONF_WEEKDAYS,
     DOMAIN,
     SERVICE_CLEAR_ONE_OFF,
     SERVICE_END_SETBACK,
@@ -24,6 +25,7 @@ from .const import (
     SERVICE_IMPORT_HISTORY,
     SERVICE_RESET_MODEL,
 )
+from .core.schedule import parse_days
 from .coordinator import PredictiveHeatingCoordinator
 
 PLATFORMS = [
@@ -71,6 +73,18 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         for coordinator in need_zone(call):
             await coordinator.async_set_deadline(call.data.get("time"), call.data.get("at"))
 
+    async def set_schedule_days(call: ServiceCall) -> None:
+        try:
+            days = parse_days(call.data["days"])
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        if not days:
+            raise ServiceValidationError("select at least one day")
+        for coordinator in need_zone(call):
+            hass.config_entries.async_update_entry(
+                coordinator.entry, options={**coordinator.entry.options, CONF_WEEKDAYS: days}
+            )  # the entry reloads itself
+
     async def clear_one_off(call: ServiceCall) -> None:
         for coordinator in need_zone(call):
             await coordinator.async_clear_one_off()
@@ -113,6 +127,17 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         vol.Schema(
             {
                 vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=16, max=28)),
+                vol.Optional("zone"): cv.string,
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "set_schedule_days",
+        set_schedule_days,
+        vol.Schema(
+            {
+                vol.Required("days"): vol.Any(cv.string, [cv.string]),
                 vol.Optional("zone"): cv.string,
             }
         ),

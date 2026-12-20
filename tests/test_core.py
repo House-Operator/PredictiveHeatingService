@@ -381,3 +381,15 @@ def test_floor_postpones_the_start_and_shortens_the_run():
     cold = P.plan(m, 2, [0], 15.0, 0.0, 23.0, 540, 10, floor=17.8)
     nofloor = P.plan(m, 2, [0], 15.0, 0.0, 23.0, 540, 10)
     assert cold.start_in_min >= nofloor.start_in_min
+
+
+def test_parse_days_accepts_full_and_short_names_and_rejects_the_rest() -> None:
+    from custom_components.predictive_heating.core.schedule import parse_days
+
+    assert parse_days(["Monday", "tue", "WEDNESDAY", "Thu."]) == ["mon", "tue", "wed", "thu"]
+    assert parse_days("Sat, sunday  mon") == ["mon", "sat", "sun"]
+    assert parse_days(["fri", "Friday"]) == ["fri"]
+    assert parse_days([]) == []
+    for bad in (["DSDsadas"], ["Mon", "Funday"], "Mon,xyz", 5):
+        with pytest.raises(ValueError):
+            parse_days(bad)
