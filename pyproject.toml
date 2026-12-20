@@ -16,6 +16,9 @@ dev = [
 
 [tool.uv]
 package = false
+# Home Assistant pins Pillow==12.3.0, which carries open security advisories (fixed in 13.0.0).
+# Pillow is only a test-time dependency of Home Assistant here; drop this once HA allows 13.x.
+override-dependencies = ["pillow>=13.0.0"]
 
 [tool.ruff]
 target-version = "py314"
