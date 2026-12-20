@@ -40,7 +40,7 @@ PLATFORMS = [
     Platform.SELECT,
 ]
 
-type PredictiveHeatingConfigEntry = ConfigEntry[PredictiveHeatingCoordinator]
+PredictiveHeatingConfigEntry = ConfigEntry[PredictiveHeatingCoordinator]
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:

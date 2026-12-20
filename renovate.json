@@ -9,7 +9,7 @@
   "packageRules": [
     {
       "description": "Minor and patch updates of the Python tooling and test dependencies in one PR",
-      "matchManagers": ["pep621", "uv"],
+      "matchManagers": ["pep621"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "python dependencies (minor and patch)"
     },

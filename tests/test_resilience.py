@@ -40,7 +40,7 @@ def _env(recorder_mock: Recorder, enable_custom_integrations: None, freezer: Fro
     freezer.move_to("2026-12-21T06:00:00+02:00")  # Monday, 70 minutes before the 07:10 deadline
 
 
-type Command = tuple[str, str, Any]  # (kind, entity, value)
+Command = tuple[str, str, Any]  # (kind, entity, value)
 
 
 def fake_acs(hass: HomeAssistant, fail_for: str | None = None) -> list[Command]:
