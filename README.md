@@ -57,7 +57,7 @@ warm-up setpoint* to leave the AC untouched.
    and restart Home Assistant.
 2. *Settings → Devices & services → Add integration → Predictive Heating*, then define a zone:
    - a name, the AC units (`climate.*`), the temperature sensors of this zone (one line each: an entity id or a template),
-   - the outdoor temperature: a sensor, a weather entity (its `temperature` attribute is used,
+   - the outdoor temperature (one or several sources, one line each): a sensor, a weather entity (its `temperature` attribute is used,
      converted from °F if needed) or a template, see *Entities or templates* below,
    - optional season (control only runs in winter): an entity whose attribute is `winter`, or a
      template that gives `winter` or `summer`; calendar fallback Nov–Mar) and an *inhibit* source (an entity that is `on`, or a template that answers `true`/`on`/`yes`/`1`; the zone never starts a run meanwhile),
@@ -66,7 +66,9 @@ warm-up setpoint* to leave the AC untouched.
 
 ### Entities or templates
 
-The *Temperature sensors*, *Outdoor temperature*, *Season* and *Inhibit* fields take either an entity id or a template. A value that
+The indoor and the outdoor fields can each hold several lines. The setting *How to combine several sensors* (average, median or first valid sensor in the order of the lines) applies to both. A line that fails is skipped.
+
+The *Temperature sensors*, *Outdoor temperature* (both can hold several lines), *Season* and *Inhibit* fields take either an entity id or a template. A value that
 contains `{{` or `{%` is treated as a template, anything else as an entity id.
 
 | Field | Example | Result |
@@ -141,7 +143,7 @@ Failures degrade the result instead of stopping it:
 
 | What fails | What happens |
 |---|---|
-| One zone sensor | The remaining sensors are averaged (or median/first, as configured). |
+| One zone sensor | The remaining sensors are combined (average, median or first valid, as configured). |
 | All zone sensors | The ACs' own room temperature is used (*problem*: `zone_temperature_from_units`). |
 | Outdoor sensor or template | The last known value is used; with none ever seen, 5 °C is assumed (*problem*: `outdoor_assumed`). |
 | One AC unit | It is dropped from the plan (role `unavailable`; `not_on` if it is merely off); the others are planned alone. It rejoins automatically when it returns. |

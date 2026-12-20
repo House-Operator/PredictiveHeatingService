@@ -85,7 +85,7 @@ from .core.predictor import (
 from .sources import TRUE_TEXT, TemplateReader, is_template, to_celsius
 from .core.schedule import next_deadline
 from .core.windows import Sample
-from .core.zone import valid_indoor, valid_outdoor, zone_temperature
+from .core.zone import combine, outdoor_temperature, valid_indoor, valid_outdoor, zone_temperature
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -233,7 +233,9 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self.zone_name: str = conf.get(CONF_NAME) or entry.title or "Zone"
         self.climates: list[str] = list(conf.get(CONF_CLIMATES, []))
         self.indoor_sensors: list[str] = list(conf.get(CONF_INDOOR_SENSORS, []))
-        self.outdoor_sensor: str | None = conf.get(CONF_OUTDOOR_SENSOR)
+        outdoor = conf.get(CONF_OUTDOOR_SENSOR) or []
+        # a zone saved before 0.7.2 holds one text, later ones a list
+        self.outdoor_sensors: list[str] = [outdoor] if isinstance(outdoor, str) else list(outdoor)
         self.zone_method: str = conf.get(CONF_ZONE_METHOD, "mean")
         self.weekdays: set[int] = {
             WEEKDAY_INDEX[d] for d in conf.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS) if d in WEEKDAY_INDEX
@@ -258,6 +260,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self.history_imported = False
         self.decisions: deque[dict[str, Any]] = deque(maxlen=60)
         self._last_outdoor: tuple[datetime, float] | None = None
+        self._outdoor_failed: list[str] = []
         self._signature: tuple[Any, ...] | None = None
         self._importing = False
         self._control_errors: list[str] = []
@@ -392,8 +395,10 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         return _num(state.state)
 
     def _outdoor(self, now: datetime) -> tuple[float | None, str]:
-        value = self._read_number(self.outdoor_sensor, now)
-        if valid_outdoor(value):
+        readings = [self._read_number(e, now) for e in self.outdoor_sensors]
+        value, _ = outdoor_temperature(readings, self.zone_method)  # same method as the indoor sensors
+        self._outdoor_failed = [e for e, r in zip(self.outdoor_sensors, readings) if not valid_outdoor(r)]
+        if value is not None:
             self._last_outdoor = (now, value)  # type: ignore[assignment]
             return value, "sensor"
         if self._last_outdoor:
@@ -493,6 +498,8 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             self._last_template_error = None
         if data.outdoor_source != "sensor":
             problems.append("outdoor_unavailable")
+        else:  # some of several sources work: name the ones that do not
+            problems.extend(f"outdoor_unavailable:{e[:60]}" for e in self._outdoor_failed)
         plan_outdoor = data.outdoor_temp
         if plan_outdoor is None:
             plan_outdoor, data.outdoor_source = ASSUMED_OUTDOOR, "assumed"
@@ -1093,8 +1100,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             start = end - timedelta(days=days)
             # templates have no history of their own: those sources start learning live
             entity_ids = [*self.climates, *(e for e in self.indoor_sensors if not is_template(e))]
-            if self.outdoor_sensor and not is_template(self.outdoor_sensor):
-                entity_ids.append(self.outdoor_sensor)
+            entity_ids.extend(e for e in self.outdoor_sensors if not is_template(e))
             history = await get_instance(self.hass).async_add_executor_job(
                 partial(
                     get_significant_states,
@@ -1134,6 +1140,23 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
                 out.append((state.last_updated, None if bad else _num(value)))
             return out
 
+        def merged_series(parts: list[list[tuple[datetime, float | None]]]):
+            """Several outdoor sources become one series, combined as live (``first`` keeps the order)."""
+            if len([p for p in parts if p]) < 2:
+                return next((p for p in parts if p), [])
+            times = sorted({t for part in parts for t, _ in part})
+            latest: list[float | None] = [None] * len(parts)
+            index = [0] * len(parts)
+            out: list[tuple[datetime, float | None]] = []
+            for t in times:
+                for i, part in enumerate(parts):
+                    while index[i] < len(part) and part[index[i]][0] <= t:
+                        latest[i] = part[index[i]][1]
+                        index[i] += 1
+                known = [v for v in latest if valid_outdoor(v)]
+                out.append((t, combine(known, self.zone_method) if known else None))
+            return out
+
         units: list[UnitHistory] = []
         for entity in self.climates:
             unit = UnitHistory()
@@ -1158,7 +1181,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             end,
             HISTORY_STEP_MIN,
             [series(e) for e in self.indoor_sensors],
-            series(self.outdoor_sensor),
+            merged_series([series(e) for e in self.outdoor_sensors]),
             units,
             self.zone_method,
             self.heating_gap,
