@@ -1,0 +1,56 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# a new push to the same pull request cancels the run that is still going
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements_test.txt
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements_test.txt
+
+      - name: Check the JSON files and that the translations match strings.json
+        run: |
+          python - <<'PY'
+          import json
+          import pathlib
+
+          root = pathlib.Path("custom_components/predictive_heating")
+          for path in [*root.glob("*.json"), *root.glob("translations/*.json"), pathlib.Path("hacs.json")]:
+              json.loads(path.read_text(encoding="utf-8"))  # raises on invalid JSON
+          strings = json.loads((root / "strings.json").read_text(encoding="utf-8"))
+          english = json.loads((root / "translations/en.json").read_text(encoding="utf-8"))
+          assert strings == english, "translations/en.json differs from strings.json"
+          print("json ok")
+          PY
+
+      - name: Run the tests
+        run: python -m pytest tests -q -p no:cacheprovider --tb=short --show-capture=no
+
+      - name: Summary
+        if: always()
+        run: echo "pytest finished with status ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
