@@ -8,10 +8,10 @@
           "name": "Zone name",
           "climates": "AC units of this zone (climate)",
           "indoor_sensors": "Temperature sensors of this zone",
-          "outdoor_sensor": "Outdoor temperature sensor",
+          "outdoor_sensor": "Outdoor temperature (entity or template)",
           "zone_method": "How to combine the zone sensors",
           "weekdays": "Days of the schedule",
-          "season_entity": "Season entity (optional)",
+          "season_entity": "Season (entity or template, optional)",
           "season_attribute": "Season attribute",
           "inhibit_entity": "Inhibit entity (optional)",
           "after_reached": "When the target is reached",
@@ -21,11 +21,12 @@
           "name": "A zone is a group of AC units that heat the same space and are measured by the same sensors. Add the integration again to create more zones.",
           "climates": "Each AC unit can belong to one zone only. Per unit you can later choose the controller mode and model.",
           "indoor_sensors": "These sensors define the zone temperature that the target refers to. Unavailable ones are skipped automatically; if all fail the AC units' own sensors are used.",
-          "season_entity": "Control only runs in winter. The attribute must contain \"winter\"; if it is missing, November to March counts as winter. Leave empty to ignore the season.",
+          "season_entity": "Control only runs in winter. An entity id: its attribute below must contain \"winter\". A template: it must give winter or summer, for example {{ 'winter' if now().month in [11, 12, 1, 2, 3] else 'summer' }}. If it cannot be read, November to March counts as winter. Leave empty to ignore the season.",
           "inhibit_entity": "While this entity is on, the zone never starts a run (for example an empty-house setback flag).",
           "after_reached": "'Hold the target' sets the AC thermostat back to the target temperature once the zone is warm, so it does not keep heating towards the (higher) warm-up setpoint. 'Keep the warm-up setpoint' leaves the AC as it is.",
           "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature.",
-          "weekdays": "Select one or more days, or type them (Monday or Mon). Change it later with Configure on the zone."
+          "weekdays": "Select one or more days, or type them (Monday or Mon). Change it later with Configure on the zone.",
+          "outdoor_sensor": "A temperature sensor, a weather entity (its temperature is used, for example weather.home) or a template such as {{ state_attr('weather.home', 'temperature') }}. A value that contains {{ is treated as a template, anything else as an entity id."
         }
       }
     },
@@ -34,7 +35,9 @@
       "no_sensors": "Select at least one temperature sensor.",
       "unit_in_other_zone": "One of these AC units already belongs to another zone.",
       "invalid_day": "Not a day. Use Monday or Mon, Tuesday or Tue, Wednesday or Wed, Thursday or Thu, Friday or Fri, Saturday or Sat, Sunday or Sun.",
-      "no_days": "Select at least one day (to switch the recurring deadline off completely use the Schedule switch)."
+      "no_days": "Select at least one day (to switch the recurring deadline off completely use the Schedule switch).",
+      "invalid_template": "This template cannot be parsed. Check the {{ }} syntax.",
+      "invalid_source": "Enter an entity id such as sensor.outside_temperature or weather.home, or a template that starts with {{."
     }
   },
   "options": {
@@ -45,10 +48,10 @@
           "name": "Zone name",
           "climates": "AC units of this zone (climate)",
           "indoor_sensors": "Temperature sensors of this zone",
-          "outdoor_sensor": "Outdoor temperature sensor",
+          "outdoor_sensor": "Outdoor temperature (entity or template)",
           "zone_method": "How to combine the zone sensors",
           "weekdays": "Days of the schedule",
-          "season_entity": "Season entity (optional)",
+          "season_entity": "Season (entity or template, optional)",
           "season_attribute": "Season attribute",
           "inhibit_entity": "Inhibit entity (optional)",
           "after_reached": "When the target is reached",
@@ -58,11 +61,12 @@
           "name": "A zone is a group of AC units that heat the same space and are measured by the same sensors. Add the integration again to create more zones.",
           "climates": "Each AC unit can belong to one zone only. Per unit you can later choose the controller mode and model.",
           "indoor_sensors": "These sensors define the zone temperature that the target refers to. Unavailable ones are skipped automatically; if all fail the AC units' own sensors are used.",
-          "season_entity": "Control only runs in winter. The attribute must contain \"winter\"; if it is missing, November to March counts as winter. Leave empty to ignore the season.",
+          "season_entity": "Control only runs in winter. An entity id: its attribute below must contain \"winter\". A template: it must give winter or summer, for example {{ 'winter' if now().month in [11, 12, 1, 2, 3] else 'summer' }}. If it cannot be read, November to March counts as winter. Leave empty to ignore the season.",
           "inhibit_entity": "While this entity is on, the zone never starts a run (for example an empty-house setback flag).",
           "after_reached": "'Hold the target' sets the AC thermostat back to the target temperature once the zone is warm, so it does not keep heating towards the (higher) warm-up setpoint. 'Keep the warm-up setpoint' leaves the AC as it is.",
           "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature.",
-          "weekdays": "Select one or more days, or type them (Monday or Mon). Saving reloads the zone."
+          "weekdays": "Select one or more days, or type them (Monday or Mon). Saving reloads the zone.",
+          "outdoor_sensor": "A temperature sensor, a weather entity (its temperature is used, for example weather.home) or a template such as {{ state_attr('weather.home', 'temperature') }}. A value that contains {{ is treated as a template, anything else as an entity id."
         }
       }
     },
@@ -71,7 +75,9 @@
       "no_sensors": "Select at least one temperature sensor.",
       "unit_in_other_zone": "One of these AC units already belongs to another zone.",
       "invalid_day": "Not a day. Use Monday or Mon, Tuesday or Tue, Wednesday or Wed, Thursday or Thu, Friday or Fri, Saturday or Sat, Sunday or Sun.",
-      "no_days": "Select at least one day (to switch the recurring deadline off completely use the Schedule switch)."
+      "no_days": "Select at least one day (to switch the recurring deadline off completely use the Schedule switch).",
+      "invalid_template": "This template cannot be parsed. Check the {{ }} syntax.",
+      "invalid_source": "Enter an entity id such as sensor.outside_temperature or weather.home, or a template that starts with {{."
     }
   },
   "selector": {

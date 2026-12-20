@@ -16,6 +16,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .core.schedule import parse_days
+from .sources import validate_source
 from .const import (
     AFTER_HOLD_TARGET,
     AFTER_KEEP_SETPOINT,
@@ -55,9 +56,7 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
             ): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", device_class="temperature", multiple=True)
             ),
-            opt(CONF_OUTDOOR_SENSOR): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
-            ),
+            opt(CONF_OUTDOOR_SENSOR): selector.TextSelector(),  # entity id, weather entity or template
             vol.Required(
                 CONF_ZONE_METHOD, default=defaults.get(CONF_ZONE_METHOD, "mean")
             ): selector.SelectSelector(
@@ -78,7 +77,7 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
-            opt(CONF_SEASON_ENTITY): selector.EntitySelector(),
+            opt(CONF_SEASON_ENTITY): selector.TextSelector(),  # entity id or template
             vol.Optional(
                 CONF_SEASON_ATTRIBUTE,
                 default=defaults.get(CONF_SEASON_ATTRIBUTE, DEFAULT_SEASON_ATTRIBUTE),
@@ -131,6 +130,12 @@ def _validate(
             errors[CONF_CLIMATES] = "unit_in_other_zone"
     if not user_input.get(CONF_INDOOR_SENSORS):
         errors[CONF_INDOOR_SENSORS] = "no_sensors"
+    if hass is not None:
+        for key in (CONF_OUTDOOR_SENSOR, CONF_SEASON_ENTITY):
+            if isinstance(user_input.get(key), str):
+                user_input[key] = user_input[key].strip()
+            if error := validate_source(hass, user_input.get(key)):
+                errors[key] = error
     return errors
 
 

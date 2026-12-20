@@ -57,11 +57,30 @@ warm-up setpoint* to leave the AC untouched.
    and restart Home Assistant.
 2. *Settings → Devices & services → Add integration → Predictive Heating*, then define a zone:
    - a name, the AC units (`climate.*`), the temperature sensors of this zone,
-   - the outdoor temperature sensor,
-   - optional season entity (control only runs in winter; attribute must be `winter`, calendar
-     fallback Nov–Mar) and an *inhibit* entity (while `on`, the zone never starts a run),
+   - the outdoor temperature: a sensor, a weather entity (its `temperature` attribute is used,
+     converted from °F if needed) or a template, see *Entities or templates* below,
+   - optional season (control only runs in winter): an entity whose attribute is `winter`, or a
+     template that gives `winter` or `summer`; calendar fallback Nov–Mar) and an *inhibit* entity (while `on`, the zone never starts a run),
    - the days of the schedule (select one or more, or type them as `Monday` or `Mon`; wrong names are rejected; change later with *Configure* on the zone or with `predictive_heating.set_schedule_days`).
 3. Repeat for further zones.
+
+### Entities or templates
+
+The *Outdoor temperature* and *Season* fields take either an entity id or a template. A value that
+contains `{{` or `{%` is treated as a template, anything else as an entity id.
+
+| Field | Example | Result |
+|---|---|---|
+| Outdoor temperature | `sensor.outside_temperature` | the state of the sensor |
+| Outdoor temperature | `weather.home_2` | the `temperature` attribute of the weather entity |
+| Outdoor temperature | `{{ state_attr('weather.home_2', 'temperature') }}` | the rendered number |
+| Season | `sensor.season` + attribute `season` | `winter` means winter |
+| Season | `{{ 'winter' if now().month in [11, 12, 1, 2, 3] else 'summer' }}` | `winter` or `summer` |
+
+A template that cannot be parsed is rejected in the dialog. A template that renders nothing usable
+(`unknown`, `unavailable`, empty, not a number) is handled like an unavailable sensor: the outdoor
+value is remembered, then assumed (see below); the season falls back to the calendar. A template that
+raises an error at run time adds the *problem* `template_error` and is logged once.
 
 On first start each zone replays the last 14 days of recorder history so the models are not blind
 (`predictive_heating.import_history` repeats this).
@@ -122,7 +141,7 @@ Failures degrade the result instead of stopping it:
 |---|---|
 | One zone sensor | The remaining sensors are averaged (or median/first, as configured). |
 | All zone sensors | The ACs' own room temperature is used (*problem*: `zone_temperature_from_units`). |
-| Outdoor sensor | The last known value is used; with none ever seen, 5 °C is assumed (*problem*: `outdoor_assumed`). |
+| Outdoor sensor or template | The last known value is used; with none ever seen, 5 °C is assumed (*problem*: `outdoor_assumed`). |
 | One AC unit | It is dropped from the plan (role `unavailable`; `not_on` if it is merely off); the others are planned alone. It rejoins automatically when it returns. |
 | All ACs and all sensors | Nothing to recommend with: status `no_data`. |
 
