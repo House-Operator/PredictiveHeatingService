@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.predictive_heating.sources import is_template, to_celsius, validate_source
 
-from .test_integration import S_OUT, set_house, setup, tick
+from .test_integration import S_DINING, S_LIVING, S_OUT, set_house, setup, tick
 
 WEATHER = "weather.home_2"
 TEMPLATE = "{{ state_attr('weather.home_2', 'temperature') }}"
@@ -139,16 +139,16 @@ async def test_config_flow_accepts_templates_and_rejects_bad_ones(hass: HomeAssi
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     bad = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {**CONFIG, "outdoor_sensor": "{{ state_attr('weather.home_2', 'temperature' }}", "season_entity": "no entity"},
+        {**CONFIG, "outdoor_sensor": ["{{ state_attr('weather.home_2', 'temperature' }}"], "season_entity": "no entity"},
     )
     assert bad["errors"] == {"outdoor_sensor": "invalid_template", "season_entity": "invalid_source"}
 
     done = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {**CONFIG, "outdoor_sensor": f"  {TEMPLATE} ", "season_entity": "{{ 'winter' }}"},
+        {**CONFIG, "outdoor_sensor": [f"  {TEMPLATE} ", S_OUT], "season_entity": "{{ 'winter' }}"},
     )
     assert done["type"] == "create_entry"
-    assert done["data"]["outdoor_sensor"] == TEMPLATE  # stored trimmed
+    assert done["data"]["outdoor_sensor"] == [TEMPLATE, S_OUT]  # stored trimmed
 
 
 # --- indoor sensors and the inhibit source ---------------------------------------------------
@@ -204,3 +204,56 @@ async def test_config_flow_validates_indoor_and_inhibit(hass: HomeAssistant) -> 
     )
     assert done["type"] == "create_entry"
     assert done["data"]["indoor_sensors"] == [S_LIVING, "{{ 21 }}"]
+
+
+# --- several outdoor sources -----------------------------------------------------------------
+async def test_several_outdoor_sources_use_the_median(hass, freezer) -> None:
+    set_house(hass, zone=15.0, out=2.0)  # S_OUT = 2.0
+    weather(hass, 3.0)
+    hass.states.async_set("sensor.garden", "10.0")  # an outlier does not move the result
+    entry = await setup(hass, freezer, {"outdoor_sensor": [S_OUT, TEMPLATE, "sensor.garden"]})
+    c = entry.runtime_data
+    assert c.data.outdoor_temp == pytest.approx(3.0) and c.data.outdoor_source == "sensor"
+
+
+async def test_one_of_several_outdoor_sources_failing_is_skipped_and_named(hass, freezer) -> None:
+    set_house(hass, zone=15.0, out=2.0)
+    weather(hass, 4.0)
+    entry = await setup(hass, freezer, {"outdoor_sensor": [S_OUT, WEATHER]})
+    c = entry.runtime_data
+    assert c.data.outdoor_temp == pytest.approx(3.0)
+    hass.states.async_set(S_OUT, "unavailable")
+    await tick(hass, freezer, 2)
+    assert c.data.outdoor_temp == pytest.approx(4.0) and c.data.outdoor_source == "sensor"
+    assert f"outdoor_unavailable:{S_OUT}" in c.data.problems
+    assert "outdoor_unavailable" not in c.data.problems  # the zone still has an outdoor value
+
+
+async def test_outdoor_saved_as_one_text_still_works(hass, freezer) -> None:
+    set_house(hass, zone=15.0, out=2.5)
+    entry = await setup(hass, freezer, {"outdoor_sensor": S_OUT})
+    assert entry.runtime_data.outdoor_sensors == [S_OUT]
+    assert entry.runtime_data.data.outdoor_temp == 2.5
+
+
+async def test_history_of_several_outdoor_sources_is_merged(hass, freezer) -> None:
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from homeassistant.util import dt as dt_util
+
+    set_house(hass, zone=15.0)
+    entry = await setup(hass, freezer, {"outdoor_sensor": ["sensor.a", "sensor.b"]})
+    c = entry.runtime_data
+    end = dt_util.utcnow()
+    start = end - timedelta(hours=3)
+
+    def rows(values):
+        return [SimpleNamespace(state=str(v), last_updated=start + timedelta(hours=i), attributes={}) for i, v in enumerate(values)]
+
+    history = {
+        S_LIVING: rows([15, 15, 15]), S_DINING: rows([15, 15, 15]),
+        "sensor.a": rows([0, 0, 0]), "sensor.b": rows([4, 4, 4]),
+    }
+    samples = c._history_to_samples(history, start, end)
+    assert samples and all(s.t_out == pytest.approx(2.0) for s in samples if s.t_out is not None)

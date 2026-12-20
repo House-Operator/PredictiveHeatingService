@@ -57,7 +57,7 @@ warm-up setpoint* to leave the AC untouched.
    and restart Home Assistant.
 2. *Settings → Devices & services → Add integration → Predictive Heating*, then define a zone:
    - a name, the AC units (`climate.*`), the temperature sensors of this zone (one line each: an entity id or a template),
-   - the outdoor temperature: a sensor, a weather entity (its `temperature` attribute is used,
+   - the outdoor temperature (one or several sources, one line each; the median is used): a sensor, a weather entity (its `temperature` attribute is used,
      converted from °F if needed) or a template, see *Entities or templates* below,
    - optional season (control only runs in winter): an entity whose attribute is `winter`, or a
      template that gives `winter` or `summer`; calendar fallback Nov–Mar) and an *inhibit* source (an entity that is `on`, or a template that answers `true`/`on`/`yes`/`1`; the zone never starts a run meanwhile),
@@ -66,7 +66,7 @@ warm-up setpoint* to leave the AC untouched.
 
 ### Entities or templates
 
-The *Temperature sensors*, *Outdoor temperature*, *Season* and *Inhibit* fields take either an entity id or a template. A value that
+The *Temperature sensors*, *Outdoor temperature* (both can hold several lines), *Season* and *Inhibit* fields take either an entity id or a template. A value that
 contains `{{` or `{%` is treated as a template, anything else as an entity id.
 
 | Field | Example | Result |

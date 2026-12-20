@@ -36,7 +36,7 @@ CONFIG = {
     "after_reached": "hold_target",
     "climates": [LIVING, DINING],
     "indoor_sensors": [S_LIVING, S_DINING],
-    "outdoor_sensor": S_OUT,
+    "outdoor_sensor": [S_OUT],
     "zone_method": "mean",
     "weekdays": ["mon", "tue", "wed", "thu", "fri"],
     "heating_gap": 0.5,

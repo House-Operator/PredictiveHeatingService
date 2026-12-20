@@ -41,6 +41,8 @@ from .const import (
 def _schema(defaults: dict[str, Any]) -> vol.Schema:
     def opt(key: str, **kw: Any) -> vol.Optional:
         value = defaults.get(key)
+        if key == CONF_OUTDOOR_SENSOR and isinstance(value, str):
+            value = [value]  # saved by a version that took one source
         if value in (None, ""):
             return vol.Optional(key, **kw)
         return vol.Optional(key, default=value, **kw)
@@ -56,7 +58,9 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
             ): selector.TextSelector(  # one line per sensor: an entity id or a template
                 selector.TextSelectorConfig(multiple=True)
             ),
-            opt(CONF_OUTDOOR_SENSOR): selector.TextSelector(),  # entity id, weather entity or template
+            opt(CONF_OUTDOOR_SENSOR): selector.TextSelector(  # one line per source
+                selector.TextSelectorConfig(multiple=True)
+            ),
             vol.Required(
                 CONF_ZONE_METHOD, default=defaults.get(CONF_ZONE_METHOD, "mean")
             ): selector.SelectSelector(
@@ -129,14 +133,16 @@ def _validate(
     if not user_input.get(CONF_INDOOR_SENSORS):
         errors[CONF_INDOOR_SENSORS] = "no_sensors"
     if hass is not None:
-        sensors = [str(v).strip() for v in user_input.get(CONF_INDOOR_SENSORS, []) if str(v).strip()]
-        user_input[CONF_INDOOR_SENSORS] = sensors
-        if not sensors:
-            errors[CONF_INDOOR_SENSORS] = "no_sensors"
-        for sensor in sensors:
-            if error := validate_source(hass, sensor):
-                errors[CONF_INDOOR_SENSORS] = error
-        for key in (CONF_OUTDOOR_SENSOR, CONF_SEASON_ENTITY, CONF_INHIBIT_ENTITY):
+        for key in (CONF_INDOOR_SENSORS, CONF_OUTDOOR_SENSOR):  # lists of entities or templates
+            value = user_input.get(key) or []
+            lines = [str(v).strip() for v in ([value] if isinstance(value, str) else value) if str(v).strip()]
+            user_input[key] = lines
+            if key == CONF_INDOOR_SENSORS and not lines:
+                errors[key] = "no_sensors"
+            for line in lines:
+                if error := validate_source(hass, line):
+                    errors[key] = error
+        for key in (CONF_SEASON_ENTITY, CONF_INHIBIT_ENTITY):
             if isinstance(user_input.get(key), str):
                 user_input[key] = user_input[key].strip()
             if error := validate_source(hass, user_input.get(key)):

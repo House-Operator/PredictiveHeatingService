@@ -8,7 +8,7 @@
           "name": "Zone name",
           "climates": "AC units of this zone (climate)",
           "indoor_sensors": "Temperature sensors of this zone (entities or templates)",
-          "outdoor_sensor": "Outdoor temperature (entity or template)",
+          "outdoor_sensor": "Outdoor temperature sources (entities or templates)",
           "zone_method": "How to combine the zone sensors",
           "weekdays": "Days of the schedule",
           "season_entity": "Season (entity or template, optional)",
@@ -26,7 +26,7 @@
           "after_reached": "'Hold the target' sets the AC thermostat back to the target temperature once the zone is warm, so it does not keep heating towards the (higher) warm-up setpoint. 'Keep the warm-up setpoint' leaves the AC as it is.",
           "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature.",
           "weekdays": "Select one or more days, or type them (Monday or Mon). Change it later with Configure on the zone.",
-          "outdoor_sensor": "A temperature sensor, a weather entity (its temperature is used, for example weather.home) or a template such as {{ state_attr('weather.home', 'temperature') }}. A value that contains {{ is treated as a template, anything else as an entity id."
+          "outdoor_sensor": "One line per source: a temperature sensor, a weather entity (its temperature is used, for example weather.home) or a template such as {{ state_attr('weather.home', 'temperature') }}. With several sources the median is used and a failing one is skipped. A value that contains {{ is treated as a template, anything else as an entity id."
         }
       }
     },
@@ -48,7 +48,7 @@
           "name": "Zone name",
           "climates": "AC units of this zone (climate)",
           "indoor_sensors": "Temperature sensors of this zone (entities or templates)",
-          "outdoor_sensor": "Outdoor temperature (entity or template)",
+          "outdoor_sensor": "Outdoor temperature sources (entities or templates)",
           "zone_method": "How to combine the zone sensors",
           "weekdays": "Days of the schedule",
           "season_entity": "Season (entity or template, optional)",
@@ -66,7 +66,7 @@
           "after_reached": "'Hold the target' sets the AC thermostat back to the target temperature once the zone is warm, so it does not keep heating towards the (higher) warm-up setpoint. 'Keep the warm-up setpoint' leaves the AC as it is.",
           "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature.",
           "weekdays": "Select one or more days, or type them (Monday or Mon). Saving reloads the zone.",
-          "outdoor_sensor": "A temperature sensor, a weather entity (its temperature is used, for example weather.home) or a template such as {{ state_attr('weather.home', 'temperature') }}. A value that contains {{ is treated as a template, anything else as an entity id."
+          "outdoor_sensor": "One line per source: a temperature sensor, a weather entity (its temperature is used, for example weather.home) or a template such as {{ state_attr('weather.home', 'temperature') }}. With several sources the median is used and a failing one is skipped. A value that contains {{ is treated as a template, anything else as an entity id."
         }
       }
     },
