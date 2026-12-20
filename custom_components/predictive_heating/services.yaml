@@ -1,0 +1,19 @@
+reset_model:
+  fields:
+    model:
+      required: false
+      example: per_unit_rc
+      selector:
+        text:
+import_history:
+  fields:
+    days:
+      required: false
+      default: 14
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box
+heat_now:
+cancel_run:
