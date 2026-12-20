@@ -1,0 +1,14 @@
+[project]
+name = "predictive-heating-service"
+version = "0.0.0"  # not published: this file only defines the test environment
+description = "Home Assistant custom component predictive_heating"
+requires-python = ">=3.14.2"
+dependencies = []
+
+[dependency-groups]
+# pytest-homeassistant-custom-component pins the matching Home Assistant core;
+# bump this one line and run `uv lock` to test against a newer release.
+dev = ["pytest-homeassistant-custom-component==0.13.375"]
+
+[tool.uv]
+package = false
