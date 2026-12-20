@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
-from typing import Any
+from typing import Any, cast
 
 
 class ErrorTracker:
@@ -40,7 +40,7 @@ class ErrorTracker:
         return list(self.errors)
 
     @classmethod
-    def from_list(cls, values: list[float], size: int = 200) -> "ErrorTracker":
+    def from_list(cls, values: list[float], size: int = 200) -> ErrorTracker:
         tracker = cls(size)
         for v in values[-size:]:
             tracker.errors.append(float(v))
@@ -60,11 +60,11 @@ class OutcomeLog:
         return list(self.items)
 
     @classmethod
-    def from_list(cls, values: list[dict[str, Any]], size: int = 60) -> "OutcomeLog":
+    def from_list(cls, values: list[Any], size: int = 60) -> OutcomeLog:
         log = cls(size)
         for v in values[-size:]:
             if isinstance(v, dict):
-                log.items.append(v)
+                log.items.append(cast("dict[str, Any]", v))
         return log
 
     @property

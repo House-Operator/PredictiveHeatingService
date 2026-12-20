@@ -49,7 +49,7 @@ class WindowBuilder:
     _pattern_ts: datetime | None = None
     _start: Sample | None = None
     _last: Sample | None = None
-    _t_out: list[float] = field(default_factory=list)
+    _t_out: list[float] = field(default_factory=list[float])
 
     def reset(self) -> None:
         self._pattern = None

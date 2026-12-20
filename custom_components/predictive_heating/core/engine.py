@@ -6,14 +6,18 @@ and the same code can be driven from recorded history or from live updates.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from .evaluation import ErrorTracker, OutcomeLog
 from .mixed import MixedModel
 from .models import DEFAULT_MODEL, MODEL_REGISTRY, ThermalModel, Window, build_models
-from .predictor import Plan, plan as make_plan
+from .predictor import Plan
+from .predictor import plan as make_plan
 from .windows import Sample, WindowBuilder
+
+_LOGGER = logging.getLogger(__name__)
 
 AUTO = "auto"  # pick the model with the lowest rolling error
 MIN_ERRORS_FOR_AUTO = 10
@@ -93,7 +97,7 @@ class Engine:
                 self.errors[key].add(predicted - window.t_end)
                 model.observe(window)
             except Exception:  # noqa: BLE001 - one broken model must not stop the others
-                continue
+                _LOGGER.debug("Model %s failed on a window", key, exc_info=True)
         self.windows_seen += 1
         self.last_window = window
 
@@ -159,19 +163,22 @@ class Engine:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any] | None, n_units: int, selected: str = AUTO) -> "Engine":
+    def from_dict(cls, data: dict[str, Any] | None, n_units: int, selected: str = AUTO) -> Engine:
         engine = cls(n_units, selected)
         if not isinstance(data, dict) or data.get("n_units") != n_units:
             return engine
         try:
             engine.windows_seen = int(data.get("windows_seen", 0))
-            for key, state in (data.get("models") or {}).items():
+            model_states: dict[str, Any] = data.get("models") or {}
+            for key, state in model_states.items():
                 if key in engine.models and isinstance(state, dict):
-                    engine.models[key].load_dict(state)
-            for key, values in (data.get("errors") or {}).items():
+                    engine.models[key].load_dict(cast("dict[str, Any]", state))
+            error_lists: dict[str, Any] = data.get("errors") or {}
+            for key, values in error_lists.items():
                 if key in engine.errors and isinstance(values, list):
-                    engine.errors[key] = ErrorTracker.from_list(values)
-            engine.outcomes = OutcomeLog.from_list(data.get("outcomes") or [])
+                    engine.errors[key] = ErrorTracker.from_list(cast("list[Any]", values))
+            outcomes: list[Any] = data.get("outcomes") or []
+            engine.outcomes = OutcomeLog.from_list(outcomes)
         except (TypeError, ValueError, AttributeError):
             return cls(n_units, selected)
         return engine
@@ -181,4 +188,4 @@ def _round(value: float | None, digits: int) -> float | None:
     return None if value is None else round(value, digits)
 
 
-__all__ = ["AUTO", "Engine", "MODEL_REGISTRY", "datetime"]
+__all__ = ["AUTO", "MODEL_REGISTRY", "Engine", "datetime"]

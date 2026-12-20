@@ -47,8 +47,8 @@ from .const import (
     FAN_WHEN_REACHED,
     FAN_WHILE_HEATING,
     HISTORY_DAYS,
-    HOLD_DROOP,
     HISTORY_STEP_MIN,
+    HOLD_DROOP,
     MODEL_DEFAULT,
     RUN_TIMEOUT_MIN,
     SAVE_DELAY_S,
@@ -82,10 +82,16 @@ from .core.predictor import (
     TOLERANCE,
     Plan,
 )
-from .sources import TRUE_TEXT, TemplateReader, is_template, to_celsius
 from .core.schedule import next_deadline
 from .core.windows import Sample
-from .core.zone import combine, outdoor_temperature, valid_indoor, valid_outdoor, zone_temperature
+from .core.zone import (
+    combine,
+    outdoor_temperature,
+    valid_indoor,
+    valid_outdoor,
+    zone_temperature,
+)
+from .sources import TRUE_TEXT, TemplateReader, is_template, to_celsius
 
 _LOGGER = logging.getLogger(__name__)
 

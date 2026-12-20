@@ -27,7 +27,7 @@ class Candidate:
 @dataclass
 class Plan:
     status: str  # see STATUS_*
-    candidates: list[Candidate] = field(default_factory=list)
+    candidates: list[Candidate] = field(default_factory=list[Candidate])
     chosen: Candidate | None = None
     start_in_min: float | None = None  # minutes from now until heating should start
     heating_minutes: float | None = None

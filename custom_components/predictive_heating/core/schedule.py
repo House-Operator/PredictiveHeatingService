@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime, time, timedelta, tzinfo
-
+from typing import Any, cast
 
 DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 _DAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -18,7 +19,7 @@ def parse_days(value: object) -> list[str]:
     if isinstance(value, str):
         items = [x for x in value.replace(",", " ").replace(";", " ").split() if x]
     elif isinstance(value, (list, tuple, set)):
-        items = [str(x).strip() for x in value if str(x).strip()]
+        items = [str(x).strip() for x in cast("Iterable[Any]", value) if str(x).strip()]
     else:
         raise ValueError(f"expected a list of days, got {value!r}")
     found: set[str] = set()
@@ -54,7 +55,7 @@ def next_deadline(
     """
     allowed = weekdays or set(range(7))
     local_now = now.astimezone(tz)
-    for offset in range(0, 9):
+    for offset in range(9):
         day = local_now.date() + timedelta(days=offset)
         if day.weekday() not in allowed:
             continue

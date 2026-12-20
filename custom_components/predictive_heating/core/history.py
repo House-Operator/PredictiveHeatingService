@@ -24,8 +24,8 @@ class ClimateRow:
 
 @dataclass
 class UnitHistory:
-    climate: list[ClimateRow] = field(default_factory=list)
-    temperature: Series = field(default_factory=list)  # the unit's own room/return sensor
+    climate: list[ClimateRow] = field(default_factory=list[ClimateRow])
+    temperature: Series = field(default_factory=Series)  # the unit's own room/return sensor
 
 
 def _at(times: list[datetime], ts: datetime, max_age: timedelta) -> int | None:
