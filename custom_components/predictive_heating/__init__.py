@@ -11,7 +11,6 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
-    CONF_WEEKDAYS,
     DOMAIN,
     SERVICE_CLEAR_ONE_OFF,
     SERVICE_END_SETBACK,
@@ -32,6 +31,7 @@ PLATFORMS = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
     Platform.NUMBER,
+    Platform.TEXT,
     Platform.TIME,
     Platform.SWITCH,
     Platform.SELECT,
@@ -81,9 +81,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         if not days:
             raise ServiceValidationError("select at least one day")
         for coordinator in need_zone(call):
-            hass.config_entries.async_update_entry(
-                coordinator.entry, options={**coordinator.entry.options, CONF_WEEKDAYS: days}
-            )  # the entry reloads itself
+            await coordinator.async_set_days(days)
 
     async def clear_one_off(call: ServiceCall) -> None:
         for coordinator in need_zone(call):
