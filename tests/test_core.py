@@ -142,14 +142,52 @@ def test_comparison_prefers_better_models_and_auto_selects():
     engine = Engine(2)
     engine.ingest_many(_simulate())
     cmp = engine.comparison()
-    assert cmp["per_unit_rc"]["mae"] < cmp["constant_rate"]["mae"]
-    assert cmp["per_unit_rc"]["mae"] < cmp["lumped_rc"]["mae"]  # units differ in power
-    assert engine.best_key() == "per_unit_rc"
-    assert engine.active_key == "per_unit_rc"
+    family = [k for k in cmp if k.startswith("per_unit_rc")]
+    assert len(family) == 3
+    for key in family:  # units differ in power, so telling them apart wins
+        assert cmp[key]["mae"] < cmp["lumped_rc"]["mae"]
+        assert cmp[key]["mae"] < cmp["constant_rate"]["mae"]
+    assert engine.best_key() in family
+    assert engine.active_key == engine.best_key()
     engine.select("constant_rate")
     assert engine.active_key == "constant_rate"
     engine.select(AUTO)
-    assert engine.active_key == "per_unit_rc"
+    assert engine.active_key == engine.best_key()
+
+
+def test_unit_models_mix_and_unit_override_wins():
+    engine = Engine(2)
+    engine.ingest_many(_simulate())
+    engine.select("per_unit_rc")
+    base = engine.models["per_unit_rc"]
+    # same model everywhere reproduces the plain model
+    same = engine.mixed(["per_unit_rc", "per_unit_rc"], [0, 1])
+    for h in [(1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.0, 0.0)]:
+        assert same.rate(20.0, 5.0, h) == pytest.approx(base.rate(20.0, 5.0, h))
+    # the unit override changes only that unit's contribution
+    mixed = engine.mixed([None, "constant_rate"], [0, 1])
+    solo_dining = mixed.rate(20.0, 5.0, (0.0, 1.0)) - mixed.rate(20.0, 5.0, (0.0, 0.0))
+    const = engine.models["constant_rate"]
+    expected = (const.rate(20.0, 5.0, (1.0, 1.0)) - const.rate(20.0, 5.0, (0.0, 0.0))) / 2
+    assert solo_dining == pytest.approx(expected)
+    solo_living = mixed.rate(20.0, 5.0, (1.0, 0.0)) - mixed.rate(20.0, 5.0, (0.0, 0.0))
+    assert solo_living == pytest.approx(base.rate(20.0, 5.0, (1.0, 0.0)) - base.rate(20.0, 5.0, (0.0, 0.0)))
+    # "default"/"auto"/unknown resolve to real models
+    assert engine.resolve("default") == "per_unit_rc"
+    assert engine.resolve(None) == "per_unit_rc"
+    assert engine.resolve("nope") == "per_unit_rc"
+    assert engine.resolve("auto") in engine.models
+
+
+def test_plan_with_mixed_models_and_unavailable_unit():
+    engine = Engine(2)
+    engine.ingest_many(_simulate())
+    engine.select("per_unit_rc")
+    both = engine.plan([0, 1], 20.0, 6.0, 23.0, 240, 10.0, unit_keys=[None, None])
+    only_living = engine.plan([0], 20.0, 6.0, 23.0, 240, 10.0, unit_keys=[None, None])
+    assert both.status != P.STATUS_NO_UNITS and only_living.status != P.STATUS_NO_UNITS
+    assert all(c.units == (0,) for c in only_living.candidates)  # the other unit is not considered
+    assert engine.plan([], 20.0, 6.0, 23.0, 240, 10.0, unit_keys=[None, None]).status == P.STATUS_NO_UNITS
 
 
 def test_persistence_roundtrip_and_layout_change():

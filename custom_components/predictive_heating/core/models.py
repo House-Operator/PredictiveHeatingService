@@ -50,7 +50,10 @@ class ThermalModel(ABC):
 
     key: str = ""
     label: str = ""
+    description: str = ""
     min_observations: int = 8
+    # True when the model has a separate heating coefficient per unit
+    per_unit: bool = False
 
     def __init__(self, n_units: int) -> None:
         self.n_units = n_units
@@ -206,6 +209,8 @@ class PerUnitRC(_WeightedRC):
 
     key = "per_unit_rc"
     label = "Per unit RC"
+    description = "Each AC has its own heating power; balanced adaptation (recommended)."
+    per_unit = True
 
     def _n_inputs(self) -> int:
         return self.n_units
@@ -225,6 +230,24 @@ class PerUnitRC(_WeightedRC):
         }
 
 
+class PerUnitRCFast(PerUnitRC):
+    """Per unit RC that forgets quickly: follows the weather and season closely."""
+
+    key = "per_unit_rc_fast"
+    label = "Per unit RC (fast adapting)"
+    description = "Like Per unit RC but forgets old data quickly; best when conditions change a lot."
+    forget = 0.90
+
+
+class PerUnitRCStable(PerUnitRC):
+    """Per unit RC that forgets slowly: smooth, needs a long history."""
+
+    key = "per_unit_rc_stable"
+    label = "Per unit RC (stable)"
+    description = "Like Per unit RC but averages over a long history; smooth, slower to react."
+    forget = 0.995
+
+
 class LumpedRC(_WeightedRC):
     """One heating coefficient for "any unit is heating" plus heat loss.
 
@@ -236,6 +259,7 @@ class LumpedRC(_WeightedRC):
 
     key = "lumped_rc"
     label = "Lumped RC"
+    description = "One heating power for 'any AC on'; learns fastest, cannot tell the ACs apart."
 
     def _n_inputs(self) -> int:
         return 1
@@ -259,6 +283,7 @@ class ConstantRate(ThermalModel):
 
     key = "constant_rate"
     label = "Constant rate (baseline)"
+    description = "Fixed heating speed, ignores the weather; the yardstick for the others."
 
     alpha = 0.15
     cooling = 0.004  # per degree and minute, only used when nothing heats
@@ -291,7 +316,8 @@ class ConstantRate(ThermalModel):
 
 
 MODEL_REGISTRY: dict[str, type[ThermalModel]] = {
-    cls.key: cls for cls in (PerUnitRC, LumpedRC, ConstantRate)
+    cls.key: cls
+    for cls in (PerUnitRC, PerUnitRCFast, PerUnitRCStable, LumpedRC, ConstantRate)
 }
 DEFAULT_MODEL = LumpedRC.key
 

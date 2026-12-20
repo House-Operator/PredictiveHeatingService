@@ -1,4 +1,4 @@
-"""Read-only measurements, predictions and model quality."""
+"""Measurements, predictions, per-AC state and start times, model quality."""
 
 from __future__ import annotations
 
@@ -17,8 +17,11 @@ from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .coordinator import (
+    A_UNAVAILABLE,
+    ACTIVITIES,
     S_DISABLED,
     S_HEATING,
     S_NO_DATA,
@@ -35,7 +38,7 @@ from .core.predictor import (
     STATUS_UNREACHABLE,
     STATUS_WAITING,
 )
-from .entity import PredictiveHeatingEntity
+from .entity import PredictiveHeatingEntity, PredictiveHeatingUnitEntity
 
 STATUSES = [
     S_DISABLED,
@@ -62,6 +65,10 @@ def _round(value: float | None, digits: int = 1) -> float | None:
 
 
 SENSORS: tuple[PHSensorDescription, ...] = (
+    PHSensorDescription(
+        key="summary",
+        value_fn=lambda c, d: d.summary[:255],
+    ),
     PHSensorDescription(
         key="zone_temperature",
         device_class=SensorDeviceClass.TEMPERATURE,
@@ -134,7 +141,11 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator: PredictiveHeatingCoordinator = entry.runtime_data
-    async_add_entities(PHSensor(coordinator, d) for d in SENSORS)
+    entities: list[SensorEntity] = [PHSensor(coordinator, d) for d in SENSORS]
+    for unit in coordinator.climates:
+        entities.append(UnitStateSensor(coordinator, unit))
+        entities.append(UnitStartSensor(coordinator, unit))
+    async_add_entities(entities)
 
 
 class PHSensor(PredictiveHeatingEntity, SensorEntity):
@@ -158,18 +169,20 @@ class PHSensor(PredictiveHeatingEntity, SensorEntity):
         key = self.entity_description.key
         if data is None:
             return None
+        tz = dt_util.get_default_time_zone()
+        if key == "summary":
+            return {"full_text": data.summary, "units": [u.as_dict(tz) for u in data.units]}
         if key == "status":
             plan = data.plan
             return {
                 "problems": data.problems,
-                "mode": c.settings["mode"],
                 "model": c.engine.active_key,
                 "model_trusted": data.trusted,
                 "plan": plan.status if plan else None,
                 "units": list(plan.chosen.units) if plan and plan.chosen else None,
                 "candidates": [
                     {
-                        "units": list(x.units),
+                        "units": [c.climates[i] for i in x.units],
                         "feasible": x.feasible,
                         "heating_minutes": x.heating_minutes,
                         "predicted_at_deadline": _round(x.predicted_at_deadline, 2),
@@ -178,7 +191,8 @@ class PHSensor(PredictiveHeatingEntity, SensorEntity):
                 ],
                 "winter": data.winter,
                 "inhibited": data.inhibited,
-                "units_heating": list(data.heating),
+                "zone_temperature_source": data.zone_source,
+                "outdoor_source": data.outdoor_source,
                 "zone_sensors_used": data.zone_sensors_used,
                 "run": data.run,
                 "recent_decisions": list(c.decisions)[-10:],
@@ -188,3 +202,54 @@ class PHSensor(PredictiveHeatingEntity, SensorEntity):
         if key == "windows_learned":
             return {"outcomes": c.engine.outcomes.to_list()[-10:], "history_imported": c.history_imported}
         return None
+
+
+class UnitStateSensor(PredictiveHeatingUnitEntity, SensorEntity):
+    """What this AC is doing now and what the controller thinks of it."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ACTIVITIES
+
+    def __init__(self, coordinator: PredictiveHeatingCoordinator, unit: str) -> None:
+        super().__init__(coordinator, unit, "unit_state", "state")
+
+    @property
+    def native_value(self) -> str | None:
+        info = self.info
+        return info.activity if info else A_UNAVAILABLE
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        info = self.info
+        if info is None:
+            return None
+        return info.as_dict(dt_util.get_default_time_zone())
+
+
+class UnitStartSensor(PredictiveHeatingUnitEntity, SensorEntity):
+    """When this AC is switched on by the plan (empty when it is not needed)."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: PredictiveHeatingCoordinator, unit: str) -> None:
+        super().__init__(coordinator, unit, "unit_start", "start time")
+
+    @property
+    def native_value(self) -> datetime | None:
+        info = self.info
+        return info.planned_start if info else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        info = self.info
+        if info is None:
+            return None
+        tz = dt_util.get_default_time_zone()
+        d = info.as_dict(tz)
+        return {
+            "plan_role": d["plan_role"],
+            "start_in_plan": d["start_in_plan"],
+            "start_if_alone": d["start_if_alone"],
+            "reaches_target_alone": d["reaches_target_alone"],
+            "model_used": d["model_used"],
+        }

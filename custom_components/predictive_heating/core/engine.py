@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from .evaluation import ErrorTracker, OutcomeLog
+from .mixed import MixedModel
 from .models import DEFAULT_MODEL, MODEL_REGISTRY, ThermalModel, Window, build_models
 from .predictor import Plan, plan as make_plan
 from .windows import Sample, WindowBuilder
@@ -56,6 +57,22 @@ class Engine:
     def active(self) -> ThermalModel:
         return self.models.get(self.active_key) or self.models[DEFAULT_MODEL]
 
+    def resolve(self, key: str | None) -> str:
+        """Turn "default"/"auto"/None/unknown into a real model key."""
+        if key in self.models:
+            return key  # type: ignore[return-value]
+        if key == AUTO:
+            return self.best_key() or DEFAULT_MODEL
+        return self.active_key
+
+    def mixed(self, unit_keys: list[str | None], active: list[int]) -> MixedModel:
+        """Zone model whose units may each use their own model."""
+        return MixedModel(
+            self.active,
+            [self.models[self.resolve(k)] for k in unit_keys],
+            active,
+        )
+
     def select(self, key: str) -> None:
         if key == AUTO or key in self.models:
             self.selected = key
@@ -97,9 +114,13 @@ class Engine:
         target: float,
         minutes_to_deadline: float,
         margin_min: float,
+        unit_keys: list[str | None] | None = None,
     ) -> Plan:
+        model: ThermalModel = self.active
+        if unit_keys is not None:
+            model = self.mixed(unit_keys, available)
         return make_plan(
-            self.active,
+            model,
             self.n_units,
             available,
             t_zone,

@@ -8,6 +8,7 @@ from itertools import product
 from .models import ThermalModel
 
 MAX_SIM_MIN = 480
+MAX_FULL_SEARCH = 6  # above this, not every subset of units is evaluated
 TOLERANCE = 0.2  # degrees C below the target that still counts as reached
 
 
@@ -146,10 +147,13 @@ def plan(
 
     horizon = int(max(minutes_to_deadline - margin_min, 0))
     combos: list[tuple[int, ...]] = []
-    for flags in product((0, 1), repeat=len(available)):
-        chosen = tuple(u for u, f in zip(available, flags) if f)
-        if chosen:
-            combos.append(chosen)
+    if len(available) <= MAX_FULL_SEARCH:
+        for flags in product((0, 1), repeat=len(available)):
+            chosen = tuple(u for u, f in zip(available, flags) if f)
+            if chosen:
+                combos.append(chosen)
+    else:  # many units: every single unit and all of them keeps the search small
+        combos = [(u,) for u in available] + [tuple(available)]
 
     candidates = [
         evaluate_candidate(model, c, n_units, t_zone, t_out, target, horizon) for c in combos

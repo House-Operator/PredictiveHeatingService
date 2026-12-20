@@ -16,10 +16,14 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    AFTER_HOLD_TARGET,
+    AFTER_KEEP_SETPOINT,
+    CONF_AFTER_REACHED,
     CONF_CLIMATES,
     CONF_HEATING_GAP,
     CONF_INDOOR_SENSORS,
     CONF_INHIBIT_ENTITY,
+    CONF_NAME,
     CONF_OUTDOOR_SENSOR,
     CONF_SEASON_ATTRIBUTE,
     CONF_SEASON_ENTITY,
@@ -41,6 +45,7 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
 
     return vol.Schema(
         {
+            vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, "Living area")): selector.TextSelector(),
             vol.Required(CONF_CLIMATES, default=defaults.get(CONF_CLIMATES, [])): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="climate", multiple=True)
             ),
@@ -80,6 +85,15 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
                 selector.EntitySelectorConfig(domain=["binary_sensor", "input_boolean", "switch"])
             ),
             vol.Required(
+                CONF_AFTER_REACHED, default=defaults.get(CONF_AFTER_REACHED, AFTER_HOLD_TARGET)
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[AFTER_HOLD_TARGET, AFTER_KEEP_SETPOINT],
+                    translation_key="after_reached",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(
                 CONF_HEATING_GAP, default=defaults.get(CONF_HEATING_GAP, DEFAULT_HEATING_GAP)
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
@@ -90,10 +104,22 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
     )
 
 
-def _validate(user_input: dict[str, Any]) -> dict[str, str]:
+def _validate(
+    user_input: dict[str, Any], hass: Any = None, own_entry_id: str | None = None
+) -> dict[str, str]:
     errors: dict[str, str] = {}
     if not user_input.get(CONF_CLIMATES):
         errors[CONF_CLIMATES] = "no_climates"
+    elif hass is not None:
+        # one AC unit belongs to one zone: two controllers must never fight over it
+        taken = {
+            unit
+            for other in hass.config_entries.async_entries(DOMAIN)
+            if other.entry_id != own_entry_id
+            for unit in {**other.data, **other.options}.get(CONF_CLIMATES, [])
+        }
+        if taken & set(user_input[CONF_CLIMATES]):
+            errors[CONF_CLIMATES] = "unit_in_other_zone"
     if not user_input.get(CONF_INDOOR_SENSORS):
         errors[CONF_INDOOR_SENSORS] = "no_sensors"
     return errors
@@ -108,15 +134,14 @@ class PredictiveHeatingConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        # one controller per installation is enough and avoids two writers on the same ACs
-        await self.async_set_unique_id(DOMAIN)
-        self._abort_if_unique_id_configured()
-
+        # every entry is one zone; add the integration again for another zone
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _validate(user_input)
+            errors = _validate(user_input, self.hass)
             if not errors:
-                return self.async_create_entry(title="Predictive Heating", data=_clean(user_input))
+                return self.async_create_entry(
+                    title=user_input[CONF_NAME].strip() or "Zone", data=_clean(user_input)
+                )
         return self.async_show_form(
             step_id="user",
             data_schema=_schema(user_input or {}),
@@ -134,7 +159,7 @@ class PredictiveHeatingOptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
         current = {**self.config_entry.data, **self.config_entry.options}
         if user_input is not None:
-            errors = _validate(user_input)
+            errors = _validate(user_input, self.hass, self.config_entry.entry_id)
             if not errors:
                 return self.async_create_entry(data=_clean(user_input))
         return self.async_show_form(
