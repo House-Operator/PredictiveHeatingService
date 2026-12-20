@@ -13,7 +13,7 @@ from custom_components.predictive_heating.core.engine import AUTO, Engine
 from custom_components.predictive_heating.core.heating import infer_heating
 from custom_components.predictive_heating.core.history import ClimateRow, UnitHistory, build_samples
 from custom_components.predictive_heating.core.linalg import nnls_normal, solve
-from custom_components.predictive_heating.core.models import LumpedRC, PerUnitRC, Window
+from custom_components.predictive_heating.core.models import LumpedRC, PerUnitRC
 from custom_components.predictive_heating.core.schedule import next_deadline
 from custom_components.predictive_heating.core.windows import Sample, WindowBuilder
 from custom_components.predictive_heating.core.zone import zone_temperature
@@ -291,7 +291,6 @@ def test_build_samples_carries_values_forward_and_marks_outages():
 
 # --- closed loop: learn, then hit the deadline ----------------------------------------
 def test_closed_loop_reaches_target_on_time_without_heating_too_early():
-    import math
 
     rnd = random.Random(7)
     engine = Engine(2)
