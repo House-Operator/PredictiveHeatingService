@@ -10,11 +10,13 @@ from __future__ import annotations
 import logging
 import math
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from functools import partial
 from typing import Any, cast
 
+from homeassistant.components.logbook import async_log_entry
 from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, CoreState, Event, EventStateChangedData, HomeAssistant, State, callback
@@ -931,6 +933,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
     async def _call(self, service: str, entity_id: str, **fields: Any) -> bool:
         if service not in ALLOWED_SERVICES:  # defence in depth: never power or re-mode a unit
             raise ValueError(f"climate.{service} is not allowed")
+        change = self._describe_change(service, entity_id, fields)
         try:
             await self.hass.services.async_call(
                 "climate", service, {"entity_id": entity_id, **fields}, blocking=True
@@ -938,8 +941,32 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         except HomeAssistantError as err:
             self._control_errors.append(f"control_failed:{entity_id}:{service}")
             self.log("error", f"{service} {entity_id}: {type(err).__name__}")
+            self._logbook(entity_id, f"could not {change}")
             return False
+        self._logbook(entity_id, change)
         return True
+
+    def _describe_change(self, service: str, entity_id: str, fields: dict[str, Any]) -> str:
+        """What a command does, for the unit's activity: 'set the temperature from 22 to 18 °C'."""
+        state = self.hass.states.get(entity_id)
+        attributes: Mapping[str, Any] = state.attributes if state is not None else {}
+        if service == "set_temperature":
+            before = _num(attributes.get("temperature"))
+            was = f" from {before:g}" if before is not None else ""
+            return f"set the temperature{was} to {float(fields['temperature']):g} °C"
+        before_fan = attributes.get("fan_mode")
+        was = f" from {before_fan}" if before_fan else ""
+        return f"set the fan{was} to {fields['fan_mode']}"
+
+    def _logbook(self, entity_id: str, message: str) -> None:
+        """Show the command in the unit's activity, so it is clear who changed it."""
+        async_log_entry(
+            self.hass,
+            name=f"Predictive Heating ({self.zone_name})",
+            message=message,
+            domain=DOMAIN,
+            entity_id=entity_id,
+        )
 
     async def _apply(self, run: dict[str, Any]) -> None:
         """Set warm-up setpoint and fan speed, only where they differ.
