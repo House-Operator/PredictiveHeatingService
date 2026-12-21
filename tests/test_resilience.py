@@ -9,11 +9,16 @@ from __future__ import annotations
 
 from datetime import timedelta
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from pytest_homeassistant_custom_component.common import (  # pyright: ignore[reportMissingTypeStubs]
+    async_fire_time_changed,
+)
 
 from custom_components.predictive_heating import PredictiveHeatingConfigEntry
+from custom_components.predictive_heating.const import SOURCE_SETTLE_SECONDS
 from custom_components.predictive_heating.coordinator import PredictiveHeatingCoordinator
 from homeassistant.components.recorder.core import Recorder
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -429,3 +434,65 @@ async def test_season_attribute_missing_falls_back_to_the_calendar(
     hass.states.async_set("sensor.tariff", "unavailable", {})  # the entity itself is gone
     await entry.runtime_data.async_refresh()
     assert entry.runtime_data.data.winter is False  # still the calendar, no crash
+
+
+# --- sources that come back after a restart ----------------------------------------------
+async def settle(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Let the short settle delay after a source change pass (far less than the poll interval)."""
+    freezer.tick(timedelta(seconds=SOURCE_SETTLE_SECONDS + 1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+async def test_zone_leaves_no_data_as_soon_as_the_acs_and_sensors_are_back(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """After a restart the sources report a moment after the zone: no wait for the 2 minute poll."""
+    drop(hass, LIVING, DINING)
+    sensors(hass, living=None, dining=None, out="0.0")
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    assert c.data.status == "no_data"
+    assert c.data.zone_temp is None
+
+    set_house(hass, zone=19.0)  # the integrations behind them finish starting
+    await settle(hass, freezer)  # a few seconds, not the 2 minute poll
+    assert c.data.zone_temp == approx(19.0)
+    assert c.data.status not in ("no_data", "no_units")
+    assert not any(p.startswith(("unit_unavailable", "indoor_unavailable")) for p in c.data.problems)
+
+
+async def test_plain_readings_do_not_trigger_a_refresh_but_a_lost_source_does(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    set_house(hass, zone=19.0)
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    with patch.object(c, "async_refresh", AsyncMock()) as refresh:
+        sensors(hass, living="19.5", dining="19.5")  # a new reading: the poll handles it
+        await settle(hass, freezer)
+        refresh.assert_not_awaited()
+
+        drop(hass, LIVING)  # an AC going away is news
+        await settle(hass, freezer)
+        assert refresh.await_count == 1
+
+        set_climate(hass, LIVING, "heat", 18, 19.0)  # and coming back is too
+        set_climate(hass, DINING, "heat", 18, 19.0)
+        drop(hass, DINING)
+        set_climate(hass, DINING, "heat", 18, 19.0)  # a burst of changes counts once
+        await settle(hass, freezer)
+        assert refresh.await_count == 2
+
+
+async def test_unrelated_entities_do_not_trigger_a_refresh(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    set_house(hass, zone=19.0)
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    with patch.object(c, "async_refresh", AsyncMock()) as refresh:
+        hass.states.async_set("sensor.somewhere_else", "unavailable")
+        hass.states.async_set("sensor.somewhere_else", "1")
+        await settle(hass, freezer)
+        refresh.assert_not_awaited()
