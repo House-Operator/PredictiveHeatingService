@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from pytest_homeassistant_custom_component.common import (  # pyright: ignore[reportMissingTypeStubs]
+    async_capture_events,
     async_fire_time_changed,
 )
 
@@ -496,3 +497,54 @@ async def test_unrelated_entities_do_not_trigger_a_refresh(
         hass.states.async_set("sensor.somewhere_else", "1")
         await settle(hass, freezer)
         refresh.assert_not_awaited()
+
+
+# --- the component's commands show up in the AC's activity ------------------------------------
+async def test_commands_to_an_ac_are_written_to_its_activity(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    _, c, log = await cold_morning_zone(hass, freezer)
+    entries = async_capture_events(hass, "logbook_entry")
+    start = c.data.recommended_start
+    assert start is not None
+    freezer.move_to(start + timedelta(minutes=1))
+    sensors(hass)
+    await tick(hass, freezer, 2)
+    assert commands(log, LIVING)  # the warm-up started and commanded the unit
+
+    mine = [e.data for e in entries if e.data["entity_id"] == LIVING]
+    assert mine, "no activity entry for the unit"
+    assert all(e["domain"] == "predictive_heating" and e["name"] == "Predictive Heating (Living area)" for e in mine)
+    messages = [e["message"] for e in mine]
+    assert any(m.startswith("set the temperature") and m.endswith("°C") for m in messages)
+    assert len(mine) == len(commands(log, LIVING))  # one entry per command, no more
+
+
+async def test_a_unit_already_at_the_wanted_values_is_not_commanded_or_logged(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    _, c, log = await cold_morning_zone(hass, freezer)
+    entries = async_capture_events(hass, "logbook_entry")
+    start = c.data.recommended_start
+    assert start is not None
+    freezer.move_to(start + timedelta(minutes=1))
+    sensors(hass)
+    await tick(hass, freezer, 2)
+    assert c.run is not None
+    sent, logged = len(log), len(entries)
+    await tick(hass, freezer, 2)  # a later poll of the same run: the units already have the values
+    await tick(hass, freezer, 2)
+    assert len(log) == sent and len(entries) == logged
+
+
+async def test_a_refused_command_is_written_to_the_activity_as_failed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    set_house(hass, zone=20.0)
+    log = fake_acs(hass, fail_for=LIVING)
+    entry = await setup(hass, freezer)
+    c = entry.runtime_data
+    entries = async_capture_events(hass, "logbook_entry")
+    assert await c._call("set_temperature", LIVING, temperature=18.0) is False
+    assert not log
+    assert [e.data["message"] for e in entries] == ["could not set the temperature from 18 to 18 °C"]
