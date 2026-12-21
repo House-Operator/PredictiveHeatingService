@@ -17,9 +17,11 @@ from typing import Any, cast
 
 from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, State
+from homeassistant.core import CALLBACK_TYPE, CoreState, Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.recorder import get_instance
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -63,6 +65,7 @@ from .const import (
     SETTING_TARGET,
     SETTING_UNIT_MODELS,
     SETTING_UNIT_MODES,
+    SOURCE_SETTLE_SECONDS,
     STORAGE_VERSION,
     UNIT_CONTROL,
     UNIT_DISABLED,
@@ -272,6 +275,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self._importing = False
         self._control_errors: list[str] = []
         self._last_template_error: str | None = None
+        self._settle_timer: CALLBACK_TYPE | None = None
 
     # ------------------------------------------------------------------ lifecycle
     async def async_setup(self) -> None:
@@ -314,8 +318,55 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             self.log("resume", f"restart: active run for {self.run.get('deadline')}")
         if not self.history_imported:
             await self.async_import_history()
+        self._watch_sources()
+
+    # ------------------------------------------------------------------ source changes
+    def _watched_entities(self) -> list[str]:
+        """Every entity the zone reads (templates are polled, not watched)."""
+        specs = [*self.climates, *self.indoor_sensors, *self.outdoor_sensors, self.season_entity, self.inhibit_entity]
+        return sorted({spec for spec in specs if spec and not is_template(spec)})
+
+    def _watch_sources(self) -> None:
+        """Refresh as soon as an AC or a sensor goes away or comes back.
+
+        After a restart the first refresh runs before the ACs and sensors have
+        reported, so without this the zone would show "no data" until the next
+        two-minute poll.
+        """
+        if (watched := self._watched_entities()) and self.config_entry is not None:
+            self.config_entry.async_on_unload(
+                async_track_state_change_event(self.hass, watched, self._source_changed)
+            )
+        if self.hass.state is CoreState.running or self.config_entry is None:
+            return  # a reload while running: the first refresh that follows is enough
+        if (cancel := async_at_started(self.hass, self._started)) is not None:
+            self.config_entry.async_on_unload(cancel)
+
+    @callback
+    def _source_changed(self, event: Event[EventStateChangedData]) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        was_usable = old is not None and old.state.lower() not in BAD_STATES
+        is_usable = new is not None and new.state.lower() not in BAD_STATES
+        if was_usable != is_usable:  # a value appearing or disappearing, not every reading
+            self._request_refresh()
+
+    async def _started(self, hass: HomeAssistant) -> None:
+        """Home Assistant finished starting: the integrations behind the sources are up."""
+        self._request_refresh()
+
+    def _request_refresh(self) -> None:
+        """One refresh a few seconds after the first change, so a burst (four ACs) counts once."""
+        if self._settle_timer is None and self.hass.state is not CoreState.stopping:
+            self._settle_timer = async_call_later(self.hass, SOURCE_SETTLE_SECONDS, self._settled)
+
+    async def _settled(self, _now: datetime) -> None:
+        self._settle_timer = None
+        await self.async_refresh()
 
     async def async_shutdown(self) -> None:
+        if self._settle_timer is not None:
+            self._settle_timer()
+            self._settle_timer = None
         await super().async_shutdown()
         await self._store.async_save(self._payload())
 

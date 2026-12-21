@@ -59,6 +59,9 @@ DEFAULT_UNIT_MODE = UNIT_OBSERVE  # nothing is ever switched until the user opts
 
 # --- behaviour ---------------------------------------------------------------
 UPDATE_INTERVAL_MIN = 2
+# After an AC or sensor appears or disappears the zone refreshes this many seconds later,
+# so several sources changing together (a restart) cause one refresh, not one each.
+SOURCE_SETTLE_SECONDS = 3
 SAVE_DELAY_S = 30
 RUN_TIMEOUT_MIN = 240  # a heating run is abandoned after this long
 DEADLINE_GRACE_MIN = 30  # a run may continue this long past the deadline
