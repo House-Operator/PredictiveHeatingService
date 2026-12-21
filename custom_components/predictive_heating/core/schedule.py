@@ -19,7 +19,7 @@ def parse_days(value: object) -> list[str]:
     if isinstance(value, str):
         items = [x for x in value.replace(",", " ").replace(";", " ").split() if x]
     elif isinstance(value, (list, tuple, set)):
-        items = [str(x).strip() for x in cast("Iterable[Any]", value) if str(x).strip()]
+        items = [str(x).strip() for x in cast(Iterable[Any], value) if str(x).strip()]
     else:
         raise ValueError(f"expected a list of days, got {value!r}")
     found: set[str] = set()
