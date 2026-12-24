@@ -23,16 +23,19 @@ from .const import (
     AFTER_HOLD_TARGET,
     AFTER_KEEP_SETPOINT,
     CONF_AFTER_REACHED,
+    CONF_BASELINE_LEAD,
     CONF_CLIMATES,
     CONF_HEATING_GAP,
     CONF_INDOOR_SENSORS,
     CONF_INHIBIT_ENTITY,
     CONF_NAME,
     CONF_OUTDOOR_SENSOR,
+    CONF_PRICE_ENTITY,
     CONF_SEASON_ATTRIBUTE,
     CONF_SEASON_ENTITY,
     CONF_WEEKDAYS,
     CONF_ZONE_METHOD,
+    DEFAULT_BASELINE_LEAD,
     DEFAULT_HEATING_GAP,
     DEFAULT_SEASON_ATTRIBUTE,
     DEFAULT_WEEKDAYS,
@@ -107,6 +110,14 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
                     min=0.1, max=3.0, step=0.1, mode=selector.NumberSelectorMode.BOX
                 )
             ),
+            opt(CONF_PRICE_ENTITY): selector.TextSelector(),  # entity id or template, price per kWh
+            vol.Required(
+                CONF_BASELINE_LEAD, default=defaults.get(CONF_BASELINE_LEAD, DEFAULT_BASELINE_LEAD)
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=10, max=240, step=5, unit_of_measurement="min", mode=selector.NumberSelectorMode.BOX
+                )
+            ),
         }
     )
 
@@ -147,7 +158,7 @@ def _validate(
             for line in lines:
                 if error := validate_source(hass, line):
                     errors[key] = error
-        for key in (CONF_SEASON_ENTITY, CONF_INHIBIT_ENTITY):
+        for key in (CONF_SEASON_ENTITY, CONF_INHIBIT_ENTITY, CONF_PRICE_ENTITY):
             if isinstance(user_input.get(key), str):
                 user_input[key] = user_input[key].strip()
             if error := validate_source(hass, user_input.get(key)):

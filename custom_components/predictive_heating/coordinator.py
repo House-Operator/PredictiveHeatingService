@@ -21,6 +21,7 @@ from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, CoreState, Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.helpers.start import async_at_started
@@ -31,17 +32,20 @@ from homeassistant.util import dt as dt_util
 from .const import (
     AFTER_HOLD_TARGET,
     CONF_AFTER_REACHED,
+    CONF_BASELINE_LEAD,
     CONF_CLIMATES,
     CONF_HEATING_GAP,
     CONF_INDOOR_SENSORS,
     CONF_INHIBIT_ENTITY,
     CONF_NAME,
     CONF_OUTDOOR_SENSOR,
+    CONF_PRICE_ENTITY,
     CONF_SEASON_ATTRIBUTE,
     CONF_SEASON_ENTITY,
     CONF_WEEKDAYS,
     CONF_ZONE_METHOD,
     DEADLINE_GRACE_MIN,
+    DEFAULT_BASELINE_LEAD,
     DEFAULT_HEATING_GAP,
     DEFAULT_SEASON_ATTRIBUTE,
     DEFAULT_SETTINGS,
@@ -75,6 +79,7 @@ from .const import (
     UPDATE_INTERVAL_MIN,
     WEEKDAY_INDEX,
 )
+from .core.energy import MIN_RUN_MINUTES, Savings, energy_delta, reference_cost, to_kwh
 from .core.engine import AUTO, Engine
 from .core.heating import HEAT_MODES, infer_heating
 from .core.history import ClimateRow, UnitHistory, build_samples
@@ -257,6 +262,8 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self.inhibit_entity: str | None = conf.get(CONF_INHIBIT_ENTITY)
         self.heating_gap: float = float(conf.get(CONF_HEATING_GAP, DEFAULT_HEATING_GAP))
         self.after_reached: str = conf.get(CONF_AFTER_REACHED, AFTER_HOLD_TARGET)
+        self.price_source: str | None = conf.get(CONF_PRICE_ENTITY)
+        self.baseline_lead: float = float(conf.get(CONF_BASELINE_LEAD, DEFAULT_BASELINE_LEAD))
 
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
@@ -270,6 +277,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self.deadline_once: datetime | None = None
         self.completed_deadline: str | None = None
         self.history_imported = False
+        self.savings = Savings()  # estimated savings of the finished scheduled runs
         self.decisions: deque[dict[str, Any]] = deque(maxlen=60)
         self._last_outdoor: tuple[datetime, float] | None = None
         self._outdoor_failed: list[str] = []
@@ -305,6 +313,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             once = dt_util.parse_datetime(str(stored.get("deadline_once") or ""))
             self.deadline_once = once if once and once.tzinfo else None
             self.history_imported = bool(stored.get("history_imported"))
+            self.savings = Savings.from_dict(stored.get("savings"))
             remembered: Any = stored.get("last_outdoor")
             if isinstance(remembered, list) and len(cast("list[Any]", remembered)) == 2:
                 pair = cast("list[Any]", remembered)
@@ -385,6 +394,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             "setback_active": self.setback_active,
             "deadline_once": self.deadline_once.isoformat() if self.deadline_once else None,
             "history_imported": self.history_imported,
+            "savings": self.savings.to_dict(),
             "last_outdoor": (
                 [self._last_outdoor[0].isoformat(), self._last_outdoor[1]]
                 if self._last_outdoor
@@ -873,6 +883,9 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
                 "applied": False,
                 "retries": 0,
             }
+            if self.price_source:
+                price = self._read_price()
+                self.run["energy"] = {"kwh": 0.0, "cost": 0.0, "unpriced": 0.0, "price_start": price, "price": price, "last": {}}
             self.log(
                 "start",
                 f"units={self.run['units']} from {data.zone_temp:.1f} predicted "
@@ -880,6 +893,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             )
         run = self.run
         assert run is not None
+        self._account_energy(run)
         target = float(self.settings[SETTING_TARGET])
 
         started = dt_util.parse_datetime(run["started"]) or local
@@ -1036,11 +1050,97 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             "predicted_at_deadline": run.get("predicted_at_deadline"),
             "model": run.get("model"),
         }
+        if result in ("reached", "timeout") and run.get("reason") == "schedule":
+            self._record_saving(run, outcome)
         self.engine.outcomes.add(outcome)
         if result in ("reached", "timeout") and run.get("reason") != "manual":
             self.completed_deadline = run["deadline"]
         self.log("finish", f"{result} after {outcome['minutes']} min at {data.zone_temp}")
         self.run = None
+
+    # ------------------------------------------------------------------ energy and savings
+    def _energy_sensor(self, climate: str) -> str | None:
+        """The energy counter (kWh) of an AC unit: the one that belongs to the same device."""
+        registry = er.async_get(self.hass)
+        entry = registry.async_get(climate)
+        if entry is None or entry.device_id is None:
+            return None
+        found: list[tuple[bool, str]] = []
+        for other in er.async_entries_for_device(registry, entry.device_id):
+            if other.domain != "sensor":
+                continue
+            state = self.hass.states.get(other.entity_id)
+            attributes: Mapping[str, Any] = state.attributes if state is not None else {}
+            device_class = attributes.get("device_class") or other.device_class or other.original_device_class
+            unit = attributes.get("unit_of_measurement") or other.unit_of_measurement
+            if device_class != "energy" or to_kwh(1.0, unit) is None:
+                continue
+            counter = attributes.get("state_class") == "total_increasing"
+            found.append((not counter, other.entity_id))  # a cumulative counter first
+        return min(found)[1] if found else None
+
+    def _read_kwh(self, entity_id: str) -> float | None:
+        state = self._unit_state(entity_id)
+        value = _num(state.state) if state is not None else None
+        return None if value is None else to_kwh(value, state.attributes.get("unit_of_measurement") if state else None)
+
+    def _read_price(self) -> float | None:
+        """The price of one kWh right now, from the price entity or template."""
+        spec = self.price_source
+        if not spec:
+            return None
+        if is_template(spec):
+            text = self.templates.text(spec)
+            value = _num(text) if text is not None else None
+        else:
+            state = self._unit_state(spec)
+            value = _num(state.state) if state is not None else None
+        return value if value is not None and value >= 0 else None
+
+    def _account_energy(self, run: dict[str, Any]) -> None:
+        """Add what the run's AC units used since the last update, priced at the price now."""
+        book: Any = run.get("energy")
+        if not isinstance(book, dict):
+            return  # savings are off, or the run started before they were
+        energy = cast("dict[str, Any]", book)
+        price = self._read_price()
+        if price is not None:
+            energy["price"] = price
+        price = energy.get("price")
+        last: dict[str, float] = energy["last"]
+        for index in cast("list[int]", run["units"]):
+            sensor = self._energy_sensor(self.climates[index])
+            reading = self._read_kwh(sensor) if sensor else None
+            if sensor is None or reading is None:
+                continue
+            used = energy_delta(last.get(sensor), reading)
+            last[sensor] = reading
+            if used <= 0:
+                continue
+            energy["kwh"] += used
+            if price is None:
+                energy["unpriced"] += used
+            else:
+                energy["cost"] += used * price
+
+    def _record_saving(self, run: dict[str, Any], outcome: dict[str, Any]) -> None:
+        """Estimate what a finished scheduled run saved against a run started at a fixed time."""
+        book: Any = run.get("energy")
+        if not isinstance(book, dict):
+            return
+        energy = cast("dict[str, Any]", book)
+        kwh, minutes, price = float(energy["kwh"]), float(outcome["minutes"]), energy.get("price_start")
+        if price is None:
+            price = energy.get("price")
+        if kwh <= 0 or minutes < MIN_RUN_MINUTES or price is None or energy["unpriced"] > 0:
+            self.log("savings", "run not counted: no complete energy and price reading")
+            return
+        cost = float(energy["cost"])
+        saving = self.savings.add(kwh, cost, reference_cost(kwh, minutes, self.baseline_lead, float(price)))
+        outcome["energy_kwh"] = round(kwh, 3)
+        outcome["cost"] = round(cost, 3)
+        outcome["estimated_saving"] = round(saving, 3)
+        self.log("savings", f"{kwh:.2f} kWh, cost {cost:.3f}, estimated saving {saving:.3f}")
 
     async def _one_off_housekeeping(self, data: HeatingData, local: datetime) -> None:
         """After a one-off (return) deadline: leave the ACs at the target, then forget it."""
