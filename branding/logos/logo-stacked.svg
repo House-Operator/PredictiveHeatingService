@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="245" viewBox="0 0 560 245">
+    <g transform="translate(205 0) scale(0.78)" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 82 L88 22 L158 82" fill="none" stroke="#0B2D4B" stroke-width="9"/>
+      <path d="M36 72 V143 H140 V91" fill="none" stroke="#0B2D4B" stroke-width="9"/>
+      <path d="M82 112 V63 a12 12 0 0 1 24 0 v49 a22 22 0 1 1 -24 0Z" fill="none" stroke="#FF9F3D" stroke-width="8"/>
+      <path d="M94 91 V132" stroke="#FF9F3D" stroke-width="9"/>
+      <circle cx="94" cy="137" r="11" fill="#FF9F3D" stroke="none"/>
+      <path d="M126 93 C140 83 140 66 128 57" fill="none" stroke="#35B9F2" stroke-width="6"/>
+      <path d="M139 105 C161 88 160 60 144 43" fill="none" stroke="#00BFA8" stroke-width="5"/>
+      <path d="M8 151 C35 179 110 181 171 136" fill="none" stroke="#35B9F2" stroke-width="6"/>
+      <path d="M24 37 C55 -1 134 -7 174 23" fill="none" stroke="#FF9F3D" stroke-width="6"/>
+    </g>
+    <g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
+      <text x="280" y="190" font-size="42" font-weight="750" fill="#0B2D4B">Predictive<tspan fill="#FF9F3D">Heating</tspan></text>
+      <text x="280" y="222" font-size="15" letter-spacing="1" fill="#123E63">SMART · PREDICTIVE · EFFICIENT</text>
+    </g></svg>

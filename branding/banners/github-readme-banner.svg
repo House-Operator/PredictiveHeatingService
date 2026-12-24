@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0B2D4B"/><stop offset="1" stop-color="#075A89"/></linearGradient>
+<linearGradient id="curve" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#FF9F3D"/><stop offset=".52" stop-color="#35B9F2"/><stop offset="1" stop-color="#00BFA8"/></linearGradient></defs>
+<rect width="1280" height="400" fill="url(#bg)"/>
+<circle cx="1110" cy="40" r="240" fill="#35B9F2" opacity=".06"/><circle cx="1140" cy="390" r="270" fill="#FF9F3D" opacity=".05"/>
+
+    <g transform="translate(54 60) scale(1.35)" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 82 L88 22 L158 82" fill="none" stroke="#FFFFFF" stroke-width="9"/>
+      <path d="M36 72 V143 H140 V91" fill="none" stroke="#FFFFFF" stroke-width="9"/>
+      <path d="M82 112 V63 a12 12 0 0 1 24 0 v49 a22 22 0 1 1 -24 0Z" fill="none" stroke="#FF9F3D" stroke-width="8"/>
+      <path d="M94 91 V132" stroke="#FF9F3D" stroke-width="9"/>
+      <circle cx="94" cy="137" r="11" fill="#FF9F3D" stroke="none"/>
+      <path d="M126 93 C140 83 140 66 128 57" fill="none" stroke="#35B9F2" stroke-width="6"/>
+      <path d="M139 105 C161 88 160 60 144 43" fill="none" stroke="#00BFA8" stroke-width="5"/>
+      <path d="M8 151 C35 179 110 181 171 136" fill="none" stroke="#35B9F2" stroke-width="6"/>
+      <path d="M24 37 C55 -1 134 -7 174 23" fill="none" stroke="#FF9F3D" stroke-width="6"/>
+    </g>
+<text x="330" y="165" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="66" font-weight="750" fill="#FFFFFF">Predictive<tspan fill="#FF9F3D">Heating</tspan></text>
+<text x="334" y="218" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25" fill="#EEF4FA">Smart. Predictive. Energy Efficient.</text>
+<text x="334" y="260" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="19" fill="#BBD5E8">Intelligent thermal optimization for your smart home</text>
+<path d="M330 330 C420 330 440 286 520 294 S630 342 710 294 S840 255 910 281 S1040 332 1220 260" fill="none" stroke="url(#curve)" stroke-width="7" stroke-linecap="round"/>
+<g fill="#FFFFFF" stroke="#35B9F2" stroke-width="4"><circle cx="520" cy="294" r="8"/><circle cx="710" cy="294" r="8"/><circle cx="910" cy="281" r="8"/><circle cx="1120" cy="294" r="8"/></g>
+<g font-family="Inter,Segoe UI,Arial,sans-serif" fill="#EEF4FA" opacity=".8" font-size="14"><text x="330" y="365">OBSERVE</text><text x="600" y="365">PREDICT</text><text x="880" y="365">OPTIMIZE</text><text x="1110" y="365">ADAPT</text></g></svg>

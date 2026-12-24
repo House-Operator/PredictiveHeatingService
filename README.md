@@ -1,5 +1,9 @@
 # Predictive Heating
 
+<p align="center">
+  <img src="branding/banners/github-readme-banner.png" alt="Predictive Heating: observe, predict, optimize, adapt" width="100%">
+</p>
+
 A Home Assistant custom integration that learns how one heated zone warms up and
 starts the air conditioners **as late as possible** so the zone is at the target
 temperature exactly at a deadline (for example 23 °C at 07:10).
@@ -180,6 +184,14 @@ it can reach the target alone, its state, controller mode, model, plus the model
 outcomes, decision log and current problems.
 
 ## How it works
+
+<p align="center">
+  <img src="branding/docs/prediction-flow.svg" alt="Prediction pipeline: sensor data, state estimation, prediction, optimization, control, with a feedback loop back to the model" width="100%">
+</p>
+
+<p align="center">
+  <img src="branding/docs/control-loop.svg" alt="Control loop between Home Assistant, the predictive service and the AC units" width="85%">
+</p>
 
 ```
 sensors ──> zone temperature (mean/median/first of valid sensors)
