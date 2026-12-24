@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1110" height="195" viewBox="0 0 1110 195">
+<defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0 L0 6 L9 3Z" fill="#35B9F2"/></marker></defs>
+<rect x="20" y="35" width="170" height="75" rx="14" fill="#EEF4FA" stroke="#0B2D4B" stroke-width="2"/>
+<text x="105" y="65" text-anchor="middle" font-family="Arial" font-size="16" fill="#0B2D4B">Sensor data</text><text x="105" y="88" text-anchor="middle" font-family="Arial" font-size="12" fill="#123E63">Zone · AC units · outdoor</text>
+<rect x="245" y="35" width="170" height="75" rx="14" fill="#E4F7F5" stroke="#00BFA8" stroke-width="2"/>
+<text x="330" y="65" text-anchor="middle" font-family="Arial" font-size="16" fill="#0B2D4B">State estimation</text><text x="330" y="88" text-anchor="middle" font-family="Arial" font-size="12" fill="#123E63">Thermal response</text>
+<rect x="470" y="35" width="170" height="75" rx="14" fill="#FFF1E2" stroke="#FF9F3D" stroke-width="2"/>
+<text x="555" y="65" text-anchor="middle" font-family="Arial" font-size="16" fill="#0B2D4B">Prediction</text><text x="555" y="88" text-anchor="middle" font-family="Arial" font-size="12" fill="#123E63">Forecast temperatures</text>
+<rect x="695" y="35" width="170" height="75" rx="14" fill="#E7F5FC" stroke="#35B9F2" stroke-width="2"/>
+<text x="780" y="65" text-anchor="middle" font-family="Arial" font-size="16" fill="#0B2D4B">Optimization</text><text x="780" y="88" text-anchor="middle" font-family="Arial" font-size="12" fill="#123E63">Latest start · cheapest</text>
+<rect x="920" y="35" width="170" height="75" rx="14" fill="#0B2D4B" stroke="#0B2D4B"/>
+<text x="1005" y="65" text-anchor="middle" font-family="Arial" font-size="16" fill="#FFFFFF">HVAC control</text><text x="1005" y="88" text-anchor="middle" font-family="Arial" font-size="12" fill="#EEF4FA">Setpoint / fan speed</text>
+<g stroke="#35B9F2" stroke-width="3" fill="none" marker-end="url(#a)"><path d="M190 72 H240"/><path d="M415 72 H465"/><path d="M640 72 H690"/><path d="M865 72 H915"/></g>
+<path d="M1005 112 V155 H105 V115" stroke="#00BFA8" stroke-width="2.5" stroke-dasharray="7 6" fill="none"/>
+<text x="555" y="178" text-anchor="middle" font-family="Arial" font-size="13" fill="#123E63">Feedback loop · measure actual response and update the model</text></svg>
