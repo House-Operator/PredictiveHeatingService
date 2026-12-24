@@ -15,7 +15,9 @@
           "season_attribute": "Season attribute",
           "inhibit_entity": "Inhibit (entity or template, optional)",
           "after_reached": "When the target is reached",
-          "heating_gap": "Setpoint gap that counts as heating (°C)"
+          "heating_gap": "Setpoint gap that counts as heating (°C)",
+          "price_entity": "Price of one kWh (entity or template, optional)",
+          "baseline_lead": "Reference start before the deadline (minutes)"
         },
         "data_description": {
           "name": "A zone is a group of AC units that heat the same space and are measured by the same sensors. Add the integration again to create more zones.",
@@ -27,7 +29,9 @@
           "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature.",
           "weekdays": "Select one or more days, or type them (Monday or Mon). Change it later with Configure on the zone.",
           "outdoor_sensor": "One line per source: a temperature sensor, a weather entity (its temperature is used, for example weather.home) or a template such as {{ state_attr('weather.home', 'temperature') }}. With several sources they are combined as set below and a failing one is skipped. A value that contains {{ is treated as a template, anything else as an entity id.",
-          "zone_method": "Average, median, or the first sensor that works (in the order of the lines). Used for the zone temperature sensors and for the outdoor sources alike."
+          "zone_method": "Average, median, or the first sensor that works (in the order of the lines). Used for the zone temperature sensors and for the outdoor sources alike.",
+          "price_entity": "Switches the estimated savings on. An entity id whose state is the current price per kWh, for example a tariff sensor, or a template. While a scheduled warm-up runs, the energy counters of the zone's AC units (found on their devices) are priced with it. Leave empty for no savings estimate.",
+          "baseline_lead": "The estimated savings compare each scheduled warm-up with one started this many minutes before the deadline, at the same average power. Use the lead time you would use without the prediction. The result is an estimate, not a measurement."
         }
       }
     },
@@ -56,7 +60,9 @@
           "season_attribute": "Season attribute",
           "inhibit_entity": "Inhibit (entity or template, optional)",
           "after_reached": "When the target is reached",
-          "heating_gap": "Setpoint gap that counts as heating (°C)"
+          "heating_gap": "Setpoint gap that counts as heating (°C)",
+          "price_entity": "Price of one kWh (entity or template, optional)",
+          "baseline_lead": "Reference start before the deadline (minutes)"
         },
         "data_description": {
           "name": "A zone is a group of AC units that heat the same space and are measured by the same sensors. Add the integration again to create more zones.",
@@ -68,7 +74,9 @@
           "heating_gap": "Units without an hvac_action attribute are assumed to heat when their setpoint is this much above their own room temperature.",
           "weekdays": "Select one or more days, or type them (Monday or Mon). Saving reloads the zone.",
           "outdoor_sensor": "One line per source: a temperature sensor, a weather entity (its temperature is used, for example weather.home) or a template such as {{ state_attr('weather.home', 'temperature') }}. With several sources they are combined as set below and a failing one is skipped. A value that contains {{ is treated as a template, anything else as an entity id.",
-          "zone_method": "Average, median, or the first sensor that works (in the order of the lines). Used for the zone temperature sensors and for the outdoor sources alike."
+          "zone_method": "Average, median, or the first sensor that works (in the order of the lines). Used for the zone temperature sensors and for the outdoor sources alike.",
+          "price_entity": "Switches the estimated savings on. An entity id whose state is the current price per kWh, for example a tariff sensor, or a template. While a scheduled warm-up runs, the energy counters of the zone's AC units (found on their devices) are priced with it. Leave empty for no savings estimate.",
+          "baseline_lead": "The estimated savings compare each scheduled warm-up with one started this many minutes before the deadline, at the same average power. Use the lead time you would use without the prediction. The result is an estimate, not a measurement."
         }
       }
     },
@@ -166,7 +174,10 @@
           "other": "Other mode"
         }
       },
-      "unit_start": {}
+      "unit_start": {},
+      "estimated_savings": {
+        "name": "Estimated savings"
+      }
     },
     "binary_sensor": {
       "deadline_at_risk": {

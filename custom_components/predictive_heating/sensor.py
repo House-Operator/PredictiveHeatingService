@@ -146,6 +146,8 @@ async def async_setup_entry(
     for unit in coordinator.climates:
         entities.append(UnitStateSensor(coordinator, unit))
         entities.append(UnitStartSensor(coordinator, unit))
+    if coordinator.price_source:  # without a price there is nothing to estimate
+        entities.append(EstimatedSavingsSensor(coordinator))
     async_add_entities(entities)
 
 
@@ -251,4 +253,37 @@ class UnitStartSensor(PredictiveHeatingUnitEntity, SensorEntity):
             "start_if_alone": d["start_if_alone"],
             "reaches_target_alone": d["reaches_target_alone"],
             "model_used": d["model_used"],
+        }
+
+
+class EstimatedSavingsSensor(PredictiveHeatingEntity, SensorEntity):
+    """Estimated money saved by the zone's scheduled warm-ups, compared with a fixed start.
+
+    The energy of each run is measured; the saving is an estimate against a run that
+    started a fixed number of minutes before the deadline (see core/energy.py).
+    """
+
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator: PredictiveHeatingCoordinator) -> None:
+        super().__init__(coordinator, "estimated_savings")
+        self._attr_native_unit_of_measurement = coordinator.hass.config.currency
+
+    @property
+    def native_value(self) -> float:
+        return round(self.coordinator.savings.saved, 4)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        c = self.coordinator
+        total = c.savings
+        return {
+            "estimate": True,
+            "runs_counted": total.runs,
+            "measured_energy_kwh": round(total.kwh, 3),
+            "measured_cost": round(total.cost, 3),
+            "reference_cost": round(total.reference, 3),
+            "reference_lead_minutes": c.baseline_lead,
         }

@@ -17,6 +17,8 @@ CONF_SEASON_ATTRIBUTE = "season_attribute"
 CONF_INHIBIT_ENTITY = "inhibit_entity"
 CONF_HEATING_GAP = "heating_gap"
 CONF_AFTER_REACHED = "after_reached"
+CONF_PRICE_ENTITY = "price_entity"  # €/kWh now; switches the estimated savings on
+CONF_BASELINE_LEAD = "baseline_lead"  # minutes before the deadline the reference run starts
 
 AFTER_HOLD_TARGET = "hold_target"
 AFTER_KEEP_SETPOINT = "keep_setpoint"
@@ -25,6 +27,7 @@ DEFAULT_WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"]
 WEEKDAY_INDEX = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 DEFAULT_SEASON_ATTRIBUTE = "season"
 DEFAULT_HEATING_GAP = 0.5
+DEFAULT_BASELINE_LEAD = 60
 
 # --- runtime settings (entities, kept in the store) --------------------------
 SETTING_TARGET = "target"

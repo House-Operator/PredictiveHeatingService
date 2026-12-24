@@ -66,6 +66,8 @@ warm-up setpoint* to leave the AC untouched.
    - optional season (control only runs in winter): an entity whose attribute is `winter`, or a
      template that gives `winter` or `summer`; calendar fallback Nov–Mar) and an *inhibit* source (an entity that is `on`, or a template that answers `true`/`on`/`yes`/`1`; the zone never starts a run meanwhile),
    - the days of the schedule (select one or more, or type them as `Monday` or `Mon`; wrong names are rejected; change later with *Configure* on the zone or with `predictive_heating.set_schedule_days`).
+   - optional *price of one kWh* (an entity such as a tariff sensor, or a template) to switch on the
+     [estimated savings](#estimated-savings), and the reference start used for them,
 3. Repeat for further zones.
 
 ### Entities or templates
@@ -165,7 +167,8 @@ One device per zone.
 - Zone sensors: **summary** (a sentence such as *"Living area: 19.4 °C, target 23.0 °C by Mon
   07:10. Start Living, Dining at 05:42 (in 1 h 20 min) …"*), zone temperature, outdoor
   temperature, predicted temperature at deadline, predicted heating duration, recommended start,
-  next deadline, status, active model, model error (MAE), windows learned.
+  next deadline, status, active model, model error (MAE), windows learned, and, when a price is
+  set, **estimated savings** (one per zone).
 - **Per AC unit**: *state* (off / heating / on at setpoint / other / unavailable, with hvac mode,
   setpoint, fan, its own temperature, role in the plan, model used, start times), *start time*
   (when the plan switches it on; empty if it is not needed), *controller* (disabled / observe /
@@ -174,6 +177,29 @@ One device per zone.
   default model, heat now. Binary sensors: deadline at risk, heating run, data problem.
 - Services: see [Services](#services). Extra zone entities: *Setback* and *Schedule*
   switches, *Setback temperature* number.
+
+### Estimated savings
+
+Set the *price of one kWh* in the zone options and the zone gets one entity, **Estimated savings**
+(a monetary total in your Home Assistant currency). Nothing else about energy or cost is
+exposed; the figures below are only kept inside the zone.
+
+- **Measured:** while a *scheduled* warm-up runs, the energy counters of the zone's AC units that
+  take part in it are read on every update. The counter is found on the same device as the
+  `climate` entity (a sensor with device class *energy*, in Wh, kWh or MWh; a cumulative counter
+  is preferred). A counter that drops (a daily counter at midnight) counts as a reset; an
+  unavailable reading adds nothing and the energy used meanwhile is counted when it returns.
+  Each increment is priced with the price at that moment, so a day/night tariff is handled.
+- **Estimated:** the saving is the cost of a reference run minus the measured cost. The reference
+  run starts *reference start* minutes before the deadline (default 60, change it to your usual
+  lead time) at the same average power as the real run, and is never shorter than the real run.
+  It is priced with the price when the real run started. The reference extra minutes are charged at the
+  run's average power, which is higher than holding a warm room, so the figure leans optimistic.
+  It is an estimate, not a measurement; the entity says so in its attributes (`estimate: true`).
+- **Counted:** only finished scheduled warm-ups (and return deadlines) that reached the target or
+  timed out. Manual *Heat now* runs, aborted runs, runs with no energy counter and runs
+  without a readable price are not counted. With the **Schedule** switch off the zone only
+  recommends, so nothing accrues until the schedule runs again.
 
 ### Diagnostics
 
