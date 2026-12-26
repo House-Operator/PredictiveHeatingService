@@ -7,6 +7,7 @@
   "codeowners": [],
   "config_flow": true,
   "dependencies": ["recorder"],
+  "after_dependencies": ["logbook"],
   "integration_type": "service",
   "iot_class": "calculated",
   "requirements": []
