@@ -87,7 +87,7 @@ class Savings:
         def number(key: str) -> float:
             try:
                 value = float(values.get(key, 0.0))
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 return 0.0
             return value if math.isfinite(value) else 0.0
 

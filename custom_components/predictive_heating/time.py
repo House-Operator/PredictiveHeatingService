@@ -14,9 +14,7 @@ from .coordinator import PredictiveHeatingCoordinator
 from .entity import PredictiveHeatingEntity
 
 
-async def async_setup_entry(
-    hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback
-) -> None:
+async def async_setup_entry(hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities([DeadlineTime(entry.runtime_data)])
 
 

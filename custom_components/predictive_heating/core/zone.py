@@ -37,11 +37,7 @@ def zone_temperature(
     most representative).
     """
     offsets = offsets or [0.0] * len(readings)
-    valid = [
-        r + offsets[i]
-        for i, r in enumerate(readings)
-        if valid_indoor(r)
-    ]
+    valid = [r + offsets[i] for i, r in enumerate(readings) if valid_indoor(r)]
     if not valid:
         return None, 0
     return combine(valid, method), len(valid)

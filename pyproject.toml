@@ -12,6 +12,7 @@ dev = [
     "pytest-homeassistant-custom-component==0.13.375",
     "ruff",
     "pyright",
+    "pytest-cov>=7.1.0",
 ]
 
 [tool.uv]

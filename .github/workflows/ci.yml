@@ -1,0 +1,118 @@
+name: CI
+
+# Code quality gate. The aggregate `ci` job is the required check; the Home
+# Assistant jobs (hassfest, HACS validation) keep their names for the ruleset.
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 3 * * *" # daily: hassfest/HACS rules change upstream independently of this repo
+  workflow_dispatch:
+
+# a new push to the same pull request cancels the run that is still going
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: ruff and pyright
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install the locked dependencies
+        run: uv sync --locked
+
+      # rules and settings live in pyproject.toml ([tool.ruff], [tool.pyright])
+      - name: Ruff lint
+        run: uv run --locked ruff check .
+
+      - name: Ruff format check
+        run: uv run --locked ruff format --check .
+
+      - name: Pyright (strict)
+        run: uv run --locked pyright
+
+  tests:
+    name: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      # the Python version comes from .python-version, the packages from uv.lock;
+      # --locked fails the job when uv.lock is out of date with pyproject.toml
+      - name: Install the locked dependencies
+        run: uv sync --locked
+
+      - name: Run the tests with a coverage gate
+        run: >-
+          uv run --locked pytest tests -q -p no:cacheprovider --tb=short --show-capture=no
+          --cov=custom_components/predictive_heating --cov-report=term-missing --cov-report=xml
+          --cov-fail-under=90
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: warn
+
+  hassfest:
+    name: hassfest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: home-assistant/actions/hassfest@07f46fd2e19967768b5fd3000f91f857452b767c # 2026.11.0
+
+  validate-hacs:
+    name: HACS validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hacs/action@d556e736723344f83838d08488c983a15381059a # 22.5.0
+        with:
+          category: integration
+
+  ci:
+    name: ci
+    needs: [lint, tests, hassfest, validate-hacs]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Gate on all quality jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+        run: |
+          echo "job results: $RESULTS"
+          case "$RESULTS" in
+            *failure*|*cancelled*) echo "::error::a quality job failed"; exit 1 ;;
+            *) echo "all quality jobs passed" ;;
+          esac

@@ -21,25 +21,45 @@ from .entity import PredictiveHeatingEntity
 # key, setting, min, max, step, unit, device_class, what it means
 NUMBERS = (
     (
-        "target_temperature", SETTING_TARGET, 16.0, 28.0, 0.5,
-        UnitOfTemperature.CELSIUS, NumberDeviceClass.TEMPERATURE,
+        "target_temperature",
+        SETTING_TARGET,
+        16.0,
+        28.0,
+        0.5,
+        UnitOfTemperature.CELSIUS,
+        NumberDeviceClass.TEMPERATURE,
         "The temperature the ZONE sensors should show at the deadline. This is the goal the "
         "planner works towards; it never changes what an AC is told directly.",
     ),
     (
-        "safety_margin", SETTING_MARGIN, 0.0, 90.0, 1.0,
-        UnitOfTime.MINUTES, NumberDeviceClass.DURATION,
+        "safety_margin",
+        SETTING_MARGIN,
+        0.0,
+        90.0,
+        1.0,
+        UnitOfTime.MINUTES,
+        NumberDeviceClass.DURATION,
         "Aim to reach the target this many minutes before the deadline, to absorb prediction error.",
     ),
     (
-        "setback_temperature", SETTING_SETBACK_TEMP, 16.0, 24.0, 1.0,
-        UnitOfTemperature.CELSIUS, NumberDeviceClass.TEMPERATURE,
+        "setback_temperature",
+        SETTING_SETBACK_TEMP,
+        16.0,
+        24.0,
+        1.0,
+        UnitOfTemperature.CELSIUS,
+        NumberDeviceClass.TEMPERATURE,
         "The setpoint written to each controlled AC when the house is empty (setback). Only the "
         "setpoint and the fan are changed; a unit that is off stays off.",
     ),
     (
-        "heating_setpoint", SETTING_SETPOINT, 18.0, 30.0, 1.0,
-        UnitOfTemperature.CELSIUS, NumberDeviceClass.TEMPERATURE,
+        "heating_setpoint",
+        SETTING_SETPOINT,
+        18.0,
+        30.0,
+        1.0,
+        UnitOfTemperature.CELSIUS,
+        NumberDeviceClass.TEMPERATURE,
         "The temperature written to each AC's own thermostat while it warms the zone up. Keep it "
         "above the target so the AC runs at full power until the zone sensors reach the target "
         "(an AC reads the warm air near itself and would otherwise throttle early). When the "
@@ -48,9 +68,7 @@ NUMBERS = (
 )
 
 
-async def async_setup_entry(
-    hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback
-) -> None:
+async def async_setup_entry(hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback) -> None:
     c: PredictiveHeatingCoordinator = entry.runtime_data
     async_add_entities(PHNumber(c, *spec) for spec in NUMBERS)
 

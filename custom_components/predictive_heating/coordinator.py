@@ -222,7 +222,7 @@ class HeatingData:
 def _num(value: Any) -> float | None:
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     return number if math.isfinite(number) else None
 
@@ -265,9 +265,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self.price_source: str | None = conf.get(CONF_PRICE_ENTITY)
         self.baseline_lead: float = float(conf.get(CONF_BASELINE_LEAD, DEFAULT_BASELINE_LEAD))
 
-        self._store: Store[dict[str, Any]] = Store(
-            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
-        )
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self.settings: dict[str, Any] = dict(DEFAULT_SETTINGS)
         self.unit_modes: dict[str, str] = {}
         self.unit_models: dict[str, str] = {}
@@ -303,9 +301,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             for entity, model in saved_models.items():
                 if entity in self.climates and isinstance(model, str):
                     self.unit_models[entity] = model
-            self.engine = Engine.from_dict(
-                stored.get("engine"), len(self.climates), self.settings[SETTING_MODEL]
-            )
+            self.engine = Engine.from_dict(stored.get("engine"), len(self.climates), self.settings[SETTING_MODEL])
             run = stored.get("run")
             self.run = run if isinstance(run, dict) else None
             self.completed_deadline = stored.get("completed_deadline")
@@ -345,9 +341,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         two-minute poll.
         """
         if (watched := self._watched_entities()) and self.config_entry is not None:
-            self.config_entry.async_on_unload(
-                async_track_state_change_event(self.hass, watched, self._source_changed)
-            )
+            self.config_entry.async_on_unload(async_track_state_change_event(self.hass, watched, self._source_changed))
         if self.hass.state is CoreState.running or self.config_entry is None:
             return  # a reload while running: the first refresh that follows is enough
         if (cancel := async_at_started(self.hass, self._started)) is not None:
@@ -396,9 +390,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             "history_imported": self.history_imported,
             "savings": self.savings.to_dict(),
             "last_outdoor": (
-                [self._last_outdoor[0].isoformat(), self._last_outdoor[1]]
-                if self._last_outdoor
-                else None
+                [self._last_outdoor[0].isoformat(), self._last_outdoor[1]] if self._last_outdoor else None
             ),
             "decisions": list(self.decisions),
         }
@@ -407,9 +399,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         self._store.async_delay_save(self._payload, SAVE_DELAY_S)
 
     def log(self, event: str, detail: str = "") -> None:
-        self.decisions.append(
-            {"ts": dt_util.now().isoformat(timespec="seconds"), "event": event, "detail": detail}
-        )
+        self.decisions.append({"ts": dt_util.now().isoformat(timespec="seconds"), "event": event, "detail": detail})
         _LOGGER.debug("%s: %s", event, detail)
 
     # ------------------------------------------------------------------ settings
@@ -439,9 +429,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         await self.async_refresh()
 
     async def async_set_unit_model(self, entity_id: str, model: str) -> None:
-        if entity_id not in self.climates or (
-            model not in (MODEL_DEFAULT, AUTO) and model not in self.engine.models
-        ):
+        if entity_id not in self.climates or (model not in (MODEL_DEFAULT, AUTO) and model not in self.engine.models):
             raise ValueError(f"cannot set model {model} for {entity_id}")
         self.unit_models[entity_id] = model
         self.log("unit_model", f"{entity_id}={model}")
@@ -606,11 +594,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         if signature != self._signature:
             self.engine.builder.reset()
             self._signature = signature
-        learn_ok = (
-            heating_known
-            and data.zone_source == "sensors"
-            and data.outdoor_source in ("sensor", "remembered")
-        )
+        learn_ok = heating_known and data.zone_source == "sensors" and data.outdoor_source in ("sensor", "remembered")
         if not self._importing:
             self.engine.ingest(
                 Sample(
@@ -639,9 +623,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
 
     # ------------------------------------------------------------------ planning
     def _participating(self, data: HeatingData) -> list[int]:
-        return [
-            i for i in data.available if self.unit_mode(self.climates[i]) != UNIT_DISABLED
-        ]
+        return [i for i in data.available if self.unit_mode(self.climates[i]) != UNIT_DISABLED]
 
     def _unit_keys(self) -> list[str | None]:
         keys: list[str | None] = []
@@ -737,9 +719,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
                 mode=self.unit_mode(entity),
                 model_choice=self.unit_model(entity),
             )
-            key = self.engine.resolve(
-                None if info.model_choice == MODEL_DEFAULT else info.model_choice
-            )
+            key = self.engine.resolve(None if info.model_choice == MODEL_DEFAULT else info.model_choice)
             info.model_key = key
             info.model_label = self.engine.models[key].label
             if state is not None:
@@ -751,9 +731,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
                 if state.state == "off":
                     info.activity = A_OFF
                 elif state.state in HEAT_MODES:
-                    info.activity = (
-                        A_HEATING if info.heating else A_IDLE if info.heating is False else A_OTHER
-                    )
+                    info.activity = A_HEATING if info.heating else A_IDLE if info.heating is False else A_OTHER
                 else:
                     info.activity = A_OTHER
             info.controlled = index in run_units
@@ -831,7 +809,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         return text + "."
 
     def unit_mode_summary(self, data: HeatingData) -> str:
-        """"control" if at least one planned unit would be commanded, else "observe"."""
+        """ "control" if at least one planned unit would be commanded, else "observe"."""
         plan = data.plan
         if plan and plan.chosen:
             for i in plan.chosen.units:
@@ -885,7 +863,14 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             }
             if self.price_source:
                 price = self._read_price()
-                self.run["energy"] = {"kwh": 0.0, "cost": 0.0, "unpriced": 0.0, "price_start": price, "price": price, "last": {}}
+                self.run["energy"] = {
+                    "kwh": 0.0,
+                    "cost": 0.0,
+                    "unpriced": 0.0,
+                    "price_start": price,
+                    "price": price,
+                    "last": {},
+                }
             self.log(
                 "start",
                 f"units={self.run['units']} from {data.zone_temp:.1f} predicted "
@@ -907,18 +892,14 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         if not manual:
             # a unit set back to observe/disabled stops being managed immediately
             kept: list[int] = run["units"]
-            run["units"] = [
-                i for i in kept if self.unit_mode(self.climates[i]) == UNIT_CONTROL
-            ]
+            run["units"] = [i for i in kept if self.unit_mode(self.climates[i]) == UNIT_CONTROL]
             if not run["units"]:
                 await self._finish("aborted", data, local, restore=False)
                 return
         if data.zone_temp is not None and data.zone_temp >= target - TOLERANCE:
             await self._finish("reached", data, local)
             return
-        if elapsed > RUN_TIMEOUT_MIN or (
-            not manual and local > deadline + timedelta(minutes=DEADLINE_GRACE_MIN)
-        ):
+        if elapsed > RUN_TIMEOUT_MIN or (not manual and local > deadline + timedelta(minutes=DEADLINE_GRACE_MIN)):
             await self._finish("timeout", data, local)
             return
         # apply on start, once after a restart, and retry a couple of times
@@ -949,9 +930,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             raise ValueError(f"climate.{service} is not allowed")
         change = self._describe_change(service, entity_id, fields)
         try:
-            await self.hass.services.async_call(
-                "climate", service, {"entity_id": entity_id, **fields}, blocking=True
-            )
+            await self.hass.services.async_call("climate", service, {"entity_id": entity_id, **fields}, blocking=True)
         except HomeAssistantError as err:
             self._control_errors.append(f"control_failed:{entity_id}:{service}")
             self.log("error", f"{service} {entity_id}: {type(err).__name__}")
@@ -1016,19 +995,14 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
             if state is None or state.state not in HEAT_MODES:
                 continue  # off / other mode: left alone
             fan_modes: list[str] = state.attributes.get("fan_modes") or []
-            if (
-                state.attributes.get("fan_mode") == FAN_WHILE_HEATING
-                and FAN_WHEN_REACHED in fan_modes
-            ):
+            if state.attributes.get("fan_mode") == FAN_WHILE_HEATING and FAN_WHEN_REACHED in fan_modes:
                 await self._call("set_fan_mode", entity, fan_mode=FAN_WHEN_REACHED)
             if hold_target:
                 current = _num(state.attributes.get("temperature"))
                 if current is None or abs(current - target) > 0.01:
                     await self._call("set_temperature", entity, temperature=target)
 
-    async def _finish(
-        self, result: str, data: HeatingData, local: datetime, restore: bool = True
-    ) -> None:
+    async def _finish(self, result: str, data: HeatingData, local: datetime, restore: bool = True) -> None:
         run = self.run
         assert run is not None
         if restore:
@@ -1151,9 +1125,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         if local >= once and self.completed_deadline != key:
             # nothing needed heating (or it was never started): still end at the target
             if not data.inhibited:
-                units = [
-                    i for i in data.available if self.unit_mode(self.climates[i]) == UNIT_CONTROL
-                ]
+                units = [i for i in data.available if self.unit_mode(self.climates[i]) == UNIT_CONTROL]
                 await self._settle({"units": units}, hold_target=True)
             self.completed_deadline = key
             self.log("return", "one-off deadline reached, units left at the target")
@@ -1167,9 +1139,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         available = data.available if data else []
         return [i for i in available if self.unit_mode(self.climates[i]) == UNIT_CONTROL]
 
-    async def async_set_deadline(
-        self, at_time: time | None = None, once: datetime | None = None
-    ) -> None:
+    async def async_set_deadline(self, at_time: time | None = None, once: datetime | None = None) -> None:
         """Change the recurring deadline time and/or set a one-off (return) deadline."""
         if at_time is None and once is None:
             raise ValueError("a time or a one-off date and time is required")
@@ -1181,7 +1151,9 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
                 once = once.replace(tzinfo=dt_util.get_default_time_zone())
             self.deadline_once = max(once, dt_util.now())
             self.setback_active = False  # somebody is coming back: the house is no longer empty
-            self.completed_deadline = None if self.completed_deadline == self.deadline_once.isoformat() else self.completed_deadline
+            self.completed_deadline = (
+                None if self.completed_deadline == self.deadline_once.isoformat() else self.completed_deadline
+            )
             self.log("deadline", f"one-off {self.deadline_once.isoformat(timespec='minutes')}")
         self._schedule_save()
         await self.async_refresh()
@@ -1320,9 +1292,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
         finally:
             self._importing = False
 
-    def _history_to_samples(
-        self, history: dict[str, list[Any]], start: datetime, end: datetime
-    ) -> list[Sample]:
+    def _history_to_samples(self, history: dict[str, list[Any]], start: datetime, end: datetime) -> list[Sample]:
         def series(entity_id: str | None) -> list[tuple[datetime, float | None]]:
             out: list[tuple[datetime, float | None]] = []
             for state in history.get(entity_id or "", []):
@@ -1367,9 +1337,7 @@ class PredictiveHeatingCoordinator(DataUpdateCoordinator[HeatingData]):
                         None if bad else attrs.get("hvac_action"),
                     )
                 )
-                unit.temperature.append(
-                    (state.last_updated, None if bad else _num(attrs.get("current_temperature")))
-                )
+                unit.temperature.append((state.last_updated, None if bad else _num(attrs.get("current_temperature"))))
             units.append(unit)
         return build_samples(
             start,

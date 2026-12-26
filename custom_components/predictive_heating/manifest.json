@@ -1,13 +1,14 @@
 {
   "domain": "predictive_heating",
   "name": "Predictive Heating",
-  "version": "0.7.4",
-  "documentation": "https://github.com/House-Operator/PredictiveHeatingService",
-  "issue_tracker": "https://github.com/House-Operator/PredictiveHeatingService/issues",
+  "after_dependencies": ["logbook"],
   "codeowners": [],
   "config_flow": true,
   "dependencies": ["recorder"],
+  "documentation": "https://github.com/House-Operator/PredictiveHeatingService",
   "integration_type": "service",
   "iot_class": "calculated",
-  "requirements": []
+  "issue_tracker": "https://github.com/House-Operator/PredictiveHeatingService/issues",
+  "requirements": [],
+  "version": "0.7.4"
 }

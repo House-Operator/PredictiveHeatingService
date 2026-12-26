@@ -14,9 +14,7 @@ from .core.engine import AUTO
 from .entity import PredictiveHeatingEntity, PredictiveHeatingUnitEntity
 
 
-async def async_setup_entry(
-    hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback
-) -> None:
+async def async_setup_entry(hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback) -> None:
     c: PredictiveHeatingCoordinator = entry.runtime_data
     entities: list[SelectEntity] = [ZoneModelSelect(c)]
     for unit in c.climates:
