@@ -15,9 +15,7 @@ from .entity import PredictiveHeatingEntity
 INFORMATIONAL = ("model_learning",)
 
 
-async def async_setup_entry(
-    hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback
-) -> None:
+async def async_setup_entry(hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback) -> None:
     c: PredictiveHeatingCoordinator = entry.runtime_data
     async_add_entities([DeadlineAtRisk(c), RunActive(c), DataProblem(c)])
 

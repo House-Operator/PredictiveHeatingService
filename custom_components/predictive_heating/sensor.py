@@ -138,9 +138,7 @@ SENSORS: tuple[PHSensorDescription, ...] = (
 )
 
 
-async def async_setup_entry(
-    hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback
-) -> None:
+async def async_setup_entry(hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback) -> None:
     coordinator: PredictiveHeatingCoordinator = entry.runtime_data
     entities: list[SensorEntity] = [PHSensor(coordinator, d) for d in SENSORS]
     for unit in coordinator.climates:

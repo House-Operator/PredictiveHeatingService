@@ -68,18 +68,14 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
             opt(CONF_OUTDOOR_SENSOR): selector.TextSelector(  # one line per source
                 selector.TextSelectorConfig(multiple=True)
             ),
-            vol.Required(
-                CONF_ZONE_METHOD, default=defaults.get(CONF_ZONE_METHOD, "mean")
-            ): selector.SelectSelector(
+            vol.Required(CONF_ZONE_METHOD, default=defaults.get(CONF_ZONE_METHOD, "mean")): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=["mean", "median", "first"],
                     translation_key="zone_method",
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
-            vol.Required(
-                CONF_WEEKDAYS, default=defaults.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS)
-            ): selector.SelectSelector(
+            vol.Required(CONF_WEEKDAYS, default=defaults.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
                     multiple=True,
@@ -106,9 +102,7 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
             vol.Required(
                 CONF_HEATING_GAP, default=defaults.get(CONF_HEATING_GAP, DEFAULT_HEATING_GAP)
             ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=0.1, max=3.0, step=0.1, mode=selector.NumberSelectorMode.BOX
-                )
+                selector.NumberSelectorConfig(min=0.1, max=3.0, step=0.1, mode=selector.NumberSelectorMode.BOX)
             ),
             opt(CONF_PRICE_ENTITY): selector.TextSelector(),  # entity id or template, price per kWh
             vol.Required(
@@ -122,9 +116,7 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
     )
 
 
-def _validate(
-    user_input: dict[str, Any], hass: Any = None, own_entry_id: str | None = None
-) -> dict[str, str]:
+def _validate(user_input: dict[str, Any], hass: Any = None, own_entry_id: str | None = None) -> dict[str, str]:
     errors: dict[str, str] = {}
     try:  # "Monday" and "Mon" both work; the stored value is always the short key
         days = parse_days(user_input.get(CONF_WEEKDAYS) or [])
@@ -180,9 +172,7 @@ class PredictiveHeatingConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             errors = _validate(user_input, self.hass)
             if not errors:
-                return self.async_create_entry(
-                    title=user_input[CONF_NAME].strip() or "Zone", data=_clean(user_input)
-                )
+                return self.async_create_entry(title=user_input[CONF_NAME].strip() or "Zone", data=_clean(user_input))
         return self.async_show_form(
             step_id="user",
             data_schema=_schema(user_input or {}),

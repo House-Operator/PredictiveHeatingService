@@ -167,9 +167,7 @@ def plan(
     else:  # many units: every single unit and all of them keeps the search small
         combos = [(u,) for u in available] + [tuple(available)]
 
-    candidates = [
-        evaluate_candidate(model, c, n_units, t_zone, t_out, target, horizon, floor) for c in combos
-    ]
+    candidates = [evaluate_candidate(model, c, n_units, t_zone, t_out, target, horizon, floor) for c in combos]
     feasible = [c for c in candidates if c.feasible]
     if feasible:
         # cheapest first; fewer units and a later start break ties

@@ -486,9 +486,7 @@ async def test_plain_readings_do_not_trigger_a_refresh_but_a_lost_source_does(
         assert refresh.await_count == 2
 
 
-async def test_unrelated_entities_do_not_trigger_a_refresh(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
+async def test_unrelated_entities_do_not_trigger_a_refresh(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     set_house(hass, zone=19.0)
     entry = await setup(hass, freezer)
     c = entry.runtime_data

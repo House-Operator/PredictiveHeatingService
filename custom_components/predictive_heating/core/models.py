@@ -199,7 +199,7 @@ class _WeightedRC(ThermalModel):
                 self.a, self.b = [list(map(float, r)) for r in a], list(map(float, b))
                 self.combos = dict(state.get("combos", {}))
                 self._fit()
-        except (KeyError, TypeError, ValueError):
+        except KeyError, TypeError, ValueError:
             _LOGGER.debug("Ignoring unusable stored state of the %s model", self.key)
 
 
@@ -317,13 +317,12 @@ class ConstantRate(ThermalModel):
     def _load(self, state: dict[str, Any]) -> None:
         try:
             self.heating_rate = float(state.get("heating_rate", self.heating_rate))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             _LOGGER.debug("Ignoring unusable stored heating rate of the %s model", self.key)
 
 
 MODEL_REGISTRY: dict[str, type[ThermalModel]] = {
-    cls.key: cls
-    for cls in (PerUnitRC, PerUnitRCFast, PerUnitRCStable, LumpedRC, ConstantRate)
+    cls.key: cls for cls in (PerUnitRC, PerUnitRCFast, PerUnitRCStable, LumpedRC, ConstantRate)
 }
 DEFAULT_MODEL = LumpedRC.key
 

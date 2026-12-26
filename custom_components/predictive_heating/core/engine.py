@@ -44,11 +44,7 @@ class Engine:
     # -- model choice -------------------------------------------------------------
     def best_key(self) -> str | None:
         """Model with the lowest rolling error, if any has enough evaluations."""
-        scored = [
-            (t.mae, k)
-            for k, t in self.errors.items()
-            if t.count >= MIN_ERRORS_FOR_AUTO and t.mae is not None
-        ]
+        scored = [(t.mae, k) for k, t in self.errors.items() if t.count >= MIN_ERRORS_FOR_AUTO and t.mae is not None]
         return min(scored)[1] if scored else None
 
     @property
@@ -91,9 +87,7 @@ class Engine:
     def _learn(self, window: Window) -> None:
         for key, model in self.models.items():
             try:
-                predicted = model.predict_end(
-                    window.t_start, window.t_out, window.heating, window.dt_min
-                )
+                predicted = model.predict_end(window.t_start, window.t_out, window.heating, window.dt_min)
                 self.errors[key].add(predicted - window.t_end)
                 model.observe(window)
             except Exception:  # noqa: BLE001 - one broken model must not stop the others
@@ -179,7 +173,7 @@ class Engine:
                     engine.errors[key] = ErrorTracker.from_list(cast("list[Any]", values))
             outcomes: list[Any] = data.get("outcomes") or []
             engine.outcomes = OutcomeLog.from_list(outcomes)
-        except (TypeError, ValueError, AttributeError):
+        except TypeError, ValueError, AttributeError:
             return cls(n_units, selected)
         return engine
 

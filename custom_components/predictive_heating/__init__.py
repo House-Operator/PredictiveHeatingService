@@ -115,7 +115,10 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
             await coordinator.async_cancel_run()
 
     register(
-        DOMAIN, SERVICE_RESET_MODEL, reset_model, vol.Schema({vol.Optional("model"): cv.string, vol.Optional("zone"): cv.string})
+        DOMAIN,
+        SERVICE_RESET_MODEL,
+        reset_model,
+        vol.Schema({vol.Optional("model"): cv.string, vol.Optional("zone"): cv.string}),
     )
     register(
         DOMAIN,

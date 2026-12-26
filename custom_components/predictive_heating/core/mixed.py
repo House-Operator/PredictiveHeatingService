@@ -58,9 +58,7 @@ class MixedModel(ThermalModel):
         total = self.default.rate(t_in, t_out, self._off)
         for i, h in enumerate(heating):
             if h > 0.5:
-                total += unit_gain(
-                    self.unit_models[i], i, t_in, t_out, self.n_units, len(self.active)
-                )
+                total += unit_gain(self.unit_models[i], i, t_in, t_out, self.n_units, len(self.active))
         return total
 
     @property
