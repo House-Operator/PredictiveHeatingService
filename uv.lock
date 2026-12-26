@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.14.2"
 
 [manifest]
@@ -1918,6 +1918,7 @@ source = { virtual = "." }
 [package.dev-dependencies]
 dev = [
     { name = "pyright" },
+    { name = "pytest-cov" },
     { name = "pytest-homeassistant-custom-component" },
     { name = "ruff" },
 ]
@@ -1927,6 +1928,7 @@ dev = [
 [package.metadata.requires-dev]
 dev = [
     { name = "pyright" },
+    { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "pytest-homeassistant-custom-component", specifier = "==0.13.375" },
     { name = "ruff" },
 ]
