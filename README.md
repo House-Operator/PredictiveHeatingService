@@ -70,6 +70,27 @@ warm-up setpoint* to leave the AC untouched.
      [estimated savings](#estimated-savings), and the reference start used for them,
 3. Repeat for further zones.
 
+## Releases
+
+Releases are automatic. A pull request needs one approval from the code owner; after it is
+merged, [Auto release](.github/workflows/auto-release.yml) reads the pull request titles since
+the last `v*` tag and, when something releasable landed, creates the tag and a GitHub Release
+with `predictive_heating.zip` (the integration, with the released version in `manifest.json`).
+The version of record is the git tag; `manifest.json` in the repository is not edited per release.
+
+The pull request title (checked by [PR title](.github/workflows/pr-title.yml)) is a
+Conventional Commit and decides the bump:
+
+| Title | Release |
+|---|---|
+| `feat: ...` | minor |
+| `fix:`, `perf:`, `revert:`, `security:`, `deps(security):` | patch |
+| `feat!: ...`, `fix!: ...` or a `BREAKING CHANGE:` footer | major (minor while below 1.0.0) |
+| `deps:`, `ci:`, `chore:`, `docs:`, `test:`, `build:`, `refactor:`, `style:` | no release |
+
+Dry run: *Actions → Auto release → Run workflow* with `dry_run` prints the next version
+without publishing anything. The first release is `v0.7.4`, the version already declared.
+
 ### Entities or templates
 
 The indoor and the outdoor fields can each hold several lines. The setting *How to combine several sensors* (average, median or first valid sensor in the order of the lines) applies to both. A line that fails is skipped.
