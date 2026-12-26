@@ -1,0 +1,105 @@
+name: Auto release
+
+# Release on merge. Every change reaches main as a squash-merged pull request whose title
+# is a Conventional Commit; .github/scripts/next_version.py turns the titles since the
+# last v* tag into the next version. When something releasable landed, the tag and the
+# GitHub Release are created from the exact merge commit, with the integration zip HACS
+# installs (manifest.json carries the released version; no commit is made to main).
+#
+# GITHUB_TOKEN only. Tags created with it do not trigger other workflows, so nothing
+# here relies on `on: push: tags` or `on: release`.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only print the version that would be released"
+        type: boolean
+        default: false
+
+# one release at a time, in merge order; a queued run waits instead of being cancelled
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  DOMAIN: predictive_heating
+
+jobs:
+  version:
+    name: compute the next version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      next: ${{ steps.version.outputs.next }}
+      current: ${{ steps.version.outputs.current }}
+      bump: ${{ steps.version.outputs.bump }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # all commits and tags
+          persist-credentials: false
+
+      # --initial: the version already declared in manifest.json, so history is not renumbered
+      - name: Compute the version
+        id: version
+        run: python3 .github/scripts/next_version.py --initial 0.7.4
+
+      - name: Summary
+        env:
+          CURRENT: ${{ steps.version.outputs.current }}
+          NEXT: ${{ steps.version.outputs.next }}
+          BUMP: ${{ steps.version.outputs.bump }}
+        run: |
+          {
+            echo "### Auto release"
+            echo "- current: \`${CURRENT:-none}\`"
+            echo "- bump: \`$BUMP\`"
+            echo "- next: \`${NEXT:-nothing to release}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: publish v${{ needs.version.outputs.next }}
+    needs: version
+    if: needs.version.outputs.next != '' && inputs.dry_run != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the tag and the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the integration zip
+        env:
+          VERSION: ${{ needs.version.outputs.next }}
+        run: |
+          set -euo pipefail
+          rm -rf build && mkdir -p "build/$DOMAIN"
+          cp -R "custom_components/$DOMAIN/." "build/$DOMAIN/"
+          find "build/$DOMAIN" -name __pycache__ -type d -prune -exec rm -rf {} +
+          jq --arg v "$VERSION" '.version = $v' "build/$DOMAIN/manifest.json" > build/manifest.json
+          mv build/manifest.json "build/$DOMAIN/manifest.json"
+          (cd "build/$DOMAIN" && zip -q -r -X "../../$DOMAIN.zip" .)
+          unzip -p "$DOMAIN.zip" manifest.json | jq -e --arg v "$VERSION" '.version == $v'
+
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.next }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "v$VERSION already exists, nothing to do"
+            exit 0
+          fi
+          gh release create "v$VERSION" "$DOMAIN.zip" \
+            --target "$SHA" --title "v$VERSION" --generate-notes
