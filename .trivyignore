@@ -1,0 +1,15 @@
+# Trivy suppressions (auto-loaded from the repo root). Accepted risk only: each entry
+# has an expiry so it resurfaces for review. Remove entries as soon as a fix exists.
+#
+# No patched release exists as of 2026-12-26 (orjson 3.13.0 / pillow 13.0.0 are the
+# latest and affected). Both are test-time only: they come in through
+# pytest-homeassistant-custom-component -> homeassistant and are never shipped.
+# The Dependabot alerts stay open on purpose.
+GHSA-x24x-6cph-g679 exp:2027-01-26 # orjson (CVE-2026-120506)
+GHSA-8w9h-qcf8-jg86 exp:2027-01-26 # orjson (CVE-2026-111182)
+GHSA-xx49-6mph-j9xm exp:2027-01-26 # orjson (CVE-2026-111189)
+GHSA-rr9w-vmjp-9cg9 exp:2027-01-26 # pillow (CVE-2026-137940)
+CVE-2026-120506 exp:2027-01-26
+CVE-2026-111182 exp:2027-01-26
+CVE-2026-111189 exp:2027-01-26
+CVE-2026-137940 exp:2027-01-26
