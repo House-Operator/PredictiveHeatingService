@@ -145,17 +145,17 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install the locked dependencies
-        run: uv sync --locked
-
-      - name: Upgrade Home Assistant and its test plugin
+      # re-resolve in the workspace only (nothing is committed): the newest test plugin
+      # release, which pins the matching Home Assistant core and all its requirements
+      - name: Resolve the newest Home Assistant test plugin
         env:
           CHANNEL: ${{ matrix.channel }}
         run: |
           flags=""
           if [ "$CHANNEL" = "beta" ]; then flags="--prerelease=allow"; fi
           # shellcheck disable=SC2086
-          uv pip install --upgrade $flags pytest-homeassistant-custom-component
+          uv lock --upgrade-package pytest-homeassistant-custom-component $flags
+          uv sync $flags
           uv pip list | grep -i -E "^(homeassistant|pytest-homeassistant-custom-component) "
 
       - name: Run the whole suite against it
