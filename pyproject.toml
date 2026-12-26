@@ -44,3 +44,6 @@ typeCheckingMode = "strict"
 # Home Assistant declares its entity properties as cached_property; every integration
 # overrides them with a plain property, which strict mode reports as incompatible
 reportIncompatibleVariableOverride = false
+
+[tool.coverage.run]
+relative_files = true
